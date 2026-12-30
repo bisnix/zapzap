@@ -99,6 +99,8 @@ small { font-size:13px; color:var(--soft); }
 .editor .action, .editor .primary { flex:none; min-width:88px; height:40px; min-height:40px; }
 
 /* Composer */
+.compose-error { display:block; width:100%; min-height:36px; padding:0 8px 6px; text-align:left; }
+.load-older { justify-content:center; margin:16px auto; }
 .compose-bar { position:fixed; z-index:6; left:0; right:0; bottom:0; padding:10px 14px calc(14px + env(safe-area-inset-bottom)); background:var(--paper); border-top:1px solid var(--line); }
 .compose-pill { display:flex; align-items:center; gap:4px; height:52px; padding:0 4px; background:var(--field); border:1px solid var(--line2); border-radius:26px; }
 .compose-fake { flex:1; min-width:0; min-height:44px; padding:0; color:var(--soft); font-size:16px; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -229,3 +231,9 @@ small { font-size:13px; color:var(--soft); }
   .lightbox-main { padding-top:0; }
 }
 @media (min-width:760px) and (hover:none) { .row-more { visibility:visible; } }
+/* With a pointer the actions float over the row's top edge, so hidden ones take no room from the text. */
+@media (min-width:760px) and (hover:hover) {
+  .row { overflow:visible; }
+  .row-more { position:absolute; z-index:2; top:-20px; right:112px; flex-wrap:nowrap; gap:4px; padding:4px; background:var(--surface); border:1px solid var(--line); border-radius:14px; box-shadow:0 6px 18px rgba(35,31,20,.14); }
+  .row-more .action { min-height:32px; height:32px; }
+}

@@ -1,7 +1,7 @@
 import { render } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import './styles.css'
-import { createDeleter, dayKey, kindOf, type Kind, type Message } from './lib.ts'
+import { createDeleter, dayKey, kindOf, loadPages, type Kind, type Message } from './lib.ts'
 import { api } from './media.ts'
 import { saveLang, storedLang, translator, type Key, type Lang, type T } from './i18n.ts'
 import { Compose } from './compose.tsx'
@@ -43,7 +43,20 @@ function Login({ t }: { t: T }) {
   </main>
 }
 
-type Toast = { key: Key; undoId?: string }
+type Toast = { key: Key }
+
+// While an image or Settings is open, Back closes it instead of leaving the app.
+function useBackClose(open: boolean, close: () => void) {
+  useEffect(() => {
+    if (!open) return
+    history.pushState({ layer: true }, '')
+    window.addEventListener('popstate', close)
+    return () => {
+      window.removeEventListener('popstate', close)
+      if (history.state?.layer) history.back()
+    }
+  }, [open])
+}
 
 function App() {
   const [lang, setLang] = useState<Lang>(storedLang)
@@ -61,6 +74,12 @@ function App() {
   const [hidden, setHidden] = useState<Set<string>>(new Set())
   const [toast, setToast] = useState<Toast | null>(null)
   const toastTimer = useRef(0)
+  const [pending, setPending] = useState<string[]>([])
+  const [more, setMore] = useState(false)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const [sharedSent, setSharedSent] = useState(false)
+  const pages = useRef(1)
+  const latest = useRef(0)
   const searchRef = useRef<HTMLInputElement>(null)
   const query = useRef('')
   query.current = search.trim()
@@ -79,19 +98,34 @@ function App() {
   }
   const unhide = (id: string) => setHidden(value => { const next = new Set(value); next.delete(id); return next })
 
+  const forget = (id: string) => setPending(value => value.filter(other => other !== id))
+
   const deleter = useMemo(() => createDeleter(async id => {
+    forget(id)
     try { await api(`/api/messages/${id}`, { method: 'DELETE', keepalive: true }) }
     catch { unhide(id); say({ key: 'deleteFailed' }) }
   }), [])
 
   async function refresh() {
     const asked = query.current
+    const run = ++latest.current
     try {
-      const result = await api<{ messages: Message[] }>(`/api/messages${asked ? `?q=${encodeURIComponent(asked)}` : ''}`)
-      if (asked !== query.current) return
-      setMessages(result.messages); setSyncError(false)
+      const result = await loadPages<Message>(before => {
+        const params = new URLSearchParams()
+        if (asked) params.set('q', asked)
+        if (before) { params.set('before', before.created_at); params.set('beforeId', before.id) }
+        return api(`/api/messages?${params}`)
+      }, pages.current)
+      if (run !== latest.current || asked !== query.current) return
+      setMessages(result.messages); setMore(result.more); setSyncError(false)
     } catch { setSyncError(true) }
   }
+  async function loadOlder() {
+    setLoadingOlder(true); pages.current += 1
+    await refresh()
+    setLoadingOlder(false)
+  }
+  useBackClose(Boolean(settings || viewer), () => { setSettings(false); setViewer(null) })
 
   useEffect(() => { document.documentElement.lang = lang; saveLang(lang) }, [lang])
   useEffect(() => { api<{ user: { email: string } }>('/api/me').then(result => setUser(result.user)).catch(() => setUser(null)).finally(() => setLoading(false)) }, [])
@@ -119,11 +153,17 @@ function App() {
     setViewer(null)
     setHidden(value => new Set(value).add(id))
     deleter.remove(id)
-    say({ key: 'deleted', undoId: id })
-  }
-  function undo(id: string) {
-    if (deleter.undo(id)) unhide(id)
+    setPending(value => [...value.filter(other => other !== id), id])
     setToast(null)
+  }
+  function undo() {
+    const id = deleter.undo()
+    if (id) { unhide(id); forget(id) }
+  }
+  function sent() {
+    // A shared draft lives in the address; drop it once sent so a reload can't send it twice.
+    if (location.search) history.replaceState(history.state, '', location.pathname)
+    setSharedSent(true); setFilter('all'); say({ key: 'sent' }); void refresh()
   }
   async function markRead(id: string) {
     try { await api(`/api/messages/${id}/read`, { method: 'PATCH' }); await refresh() } catch { say({ key: 'actionFailed' }) }
@@ -149,10 +189,13 @@ function App() {
   const groupName = (key: string) => key === 'today' ? t('today') : key === 'yesterday' ? t('yesterday')
     : new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${key}T00:00:00`))
   const viewed = viewer && present.find(message => message.id === viewer.id)
+  // Pending deletes keep their Undo on screen; only a failure message may cover it.
+  const shown: Toast | null = toast && toast.key !== 'sent' ? toast
+    : pending.length ? { key: pending.length > 1 ? 'deletedN' : 'deleted' } : toast
 
   const searchField = <label class="search">
     <SearchIcon />
-    <input ref={searchRef} type="search" aria-label={t('search')} placeholder={t('search')} value={search} onInput={event => setSearch(event.currentTarget.value)} />
+    <input ref={searchRef} type="search" aria-label={t('search')} placeholder={t('search')} value={search} onInput={event => { pages.current = 1; setSearch(event.currentTarget.value) }} />
     {wide && <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd>}
   </label>
 
@@ -161,15 +204,15 @@ function App() {
       <a href="/" class="home"><Logo /></a>
       {wide && searchField}
       <div class="top-actions">
-        {!wide && <button type="button" class="icon-button tap" aria-label={t('searchButton')} aria-expanded={searching} onClick={() => { setSearching(!searching); setSearch('') }}><SearchIcon /></button>}
+        {!wide && <button type="button" class="icon-button tap" aria-label={t('searchButton')} aria-expanded={searching} onClick={() => { setSearching(!searching); setSearch(''); pages.current = 1 }}><SearchIcon /></button>}
         <button type="button" class="icon-button tap" aria-label={t('settings')} title={t('settings')} aria-expanded={settings} onClick={() => setSettings(!settings)}><GearIcon /></button>
       </div>
     </header>
     <main class="content">
       {!wide && searching && searchField}
       {shared && <div class="notice">{t('shared')}</div>}
-      {sharedText && !shared && <div class="notice">{t('sharedDraft')}</div>}
-      <Compose t={t} wide={wide} initialText={sharedText} onSent={() => { setFilter('all'); say({ key: 'sent' }); void refresh() }} />
+      {sharedText && !shared && !sharedSent && <div class="notice">{t('sharedDraft')}</div>}
+      <Compose t={t} wide={wide} initialText={sharedText} onSent={sent} />
       {syncError && <div class="notice warning"><span>{t('syncFailed')}</span><button type="button" class="text-button" onClick={refresh}>{t('retry')}</button></div>}
       <div class="inbox-head">
         <div><h1>Inbox</h1><span>{unread ? t('unread', { n: unread }) : t('allRead')}</span></div>
@@ -181,6 +224,7 @@ function App() {
           time={group.key === 'today' || group.key === 'yesterday' ? time(message.created_at) : dateTime(message.created_at)}
           onRead={() => markRead(message.id)} onDelete={() => remove(message.id)} onEdit={text => edit(message.id, text)} onImage={index => setViewer({ id: message.id, index })} />)}
       </section>)}
+      {more && <button type="button" class="chip-line load-older tap" disabled={loadingOlder} onClick={loadOlder}>{t(loadingOlder ? 'loading' : 'loadOlder')}</button>}
       {!visible.length && <div class="empty">
         <strong>{t(search || filter !== 'all' ? 'nothing' : 'emptyTitle')}</strong>
         {t(search || filter !== 'all' ? 'tryAnother' : 'emptyText')}
@@ -188,9 +232,9 @@ function App() {
     </main>
     {settings && <Settings t={t} wide={wide} lang={lang} onLang={setLang} email={user.email} format={dateTime} onClose={() => setSettings(false)} />}
     {viewed && viewer && <Lightbox message={viewed} start={viewer.index} t={t} onClose={() => setViewer(null)} onDelete={() => remove(viewed.id)} />}
-    {toast && <div class="toast rise" role="status">
-      <span>{t(toast.key)}</span>
-      {toast.undoId && <button type="button" class="tap" onClick={() => undo(toast.undoId!)}>{t('undo')}</button>}
+    {shown && <div class="toast rise" role="status">
+      <span>{t(shown.key, { n: pending.length })}</span>
+      {(shown.key === 'deleted' || shown.key === 'deletedN') && pending.length > 0 && <button type="button" class="tap" onClick={undo}>{t('undo')}</button>}
     </div>}
   </div>
 }

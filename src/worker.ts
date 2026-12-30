@@ -147,18 +147,22 @@ app.post('/share-target/', async (c) => {
   const form = await c.req.formData()
   const text = String(form.get('text') || form.get('title') || '').trim()
   const url = String(form.get('url') || '').trim()
-  const uploaded = form.get('files')
-  let attachmentKey: string | null = null
-  let type = url ? 'link' : 'text'
-  if (uploaded instanceof File && uploaded.size > 0) {
-    if (uploaded.size > MAX_IMAGE_BYTES || !uploaded.type.startsWith('image/')) return c.text('Gambar harus berformat image dan maksimal 20 MB.', 400)
-    attachmentKey = `${user.id}/${id()}`
-    await c.env.BUCKET.put(attachmentKey, uploaded.stream(), { httpMetadata: { contentType: uploaded.type } })
-    type = 'image'
+  const uploaded = (form.getAll('files') as unknown[]).filter((file): file is File => file instanceof File && file.size > 0)
+  // Refuse the whole share rather than keep part of it without saying so.
+  if (uploaded.length > MAX_ATTACHMENTS || uploaded.reduce((sum, file) => sum + file.size, 0) > MAX_TOTAL_IMAGE_BYTES) return c.text('Maksimal 10 gambar dan total 50 MB sekali share.', 400)
+  if (uploaded.some(file => file.size > MAX_IMAGE_BYTES || !file.type.startsWith('image/'))) return c.text('Gambar harus berformat image dan maksimal 20 MB.', 400)
+  const attachments: Array<{ key: string; type: string }> = []
+  for (const file of uploaded) {
+    const key = `${user.id}/${id()}`
+    await c.env.BUCKET.put(key, file.stream(), { httpMetadata: { contentType: file.type } })
+    attachments.push({ key, type: file.type })
   }
+  const type = attachments.length ? 'image' : url ? 'link' : 'text'
   const messageId = id()
   await c.env.DB.prepare(`INSERT INTO messages (id, user_id, type, text_content, url, attachment_key, thumbnail_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(messageId, user.id, type, text || null, url || null, attachmentKey, null, now()).run()
+    .bind(messageId, user.id, type, text || null, url || null, attachments[0]?.key || null, null, now()).run()
+  if (attachments.length) await c.env.DB.batch(attachments.map((attachment, index) => c.env.DB.prepare(`INSERT INTO message_attachments (id, message_id, attachment_key, thumbnail_key, content_type, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .bind(id(), messageId, attachment.key, null, attachment.type, index, now())))
   const targets = await c.env.DB.prepare(`SELECT id FROM devices WHERE user_id = ? AND revoked_at IS NULL`).bind(user.id).all()
   const targetIds = targets.results as unknown as Array<{ id: string }>
   if (targetIds.length) await c.env.DB.batch(targetIds.map(target => c.env.DB.prepare(`INSERT INTO message_recipients (message_id, device_id) VALUES (?, ?)`).bind(messageId, target.id)))
@@ -212,6 +216,9 @@ app.get('/api/messages', async (c) => {
   const limit = Math.min(Number(c.req.query('limit') || 50), 100)
   const query = (c.req.query('q') || '').trim()
   const search = `%${query}%`
+  // Cursor for older pages: the last card of the page before. The id breaks ties between equal times.
+  const before = c.req.query('before') || ''
+  const beforeId = c.req.query('beforeId') || ''
   const rows = await c.env.DB.prepare(
     `SELECT m.id, m.type, m.text_content, m.url, m.attachment_key, m.thumbnail_key, m.created_at, m.sender_device_id,
             COALESCE(mr.read_at, m.read_at) AS read_at, d.name AS sender_name
@@ -219,9 +226,10 @@ app.get('/api/messages', async (c) => {
        AND mr.device_id = ? LEFT JOIN devices d ON d.id = m.sender_device_id
      WHERE m.user_id = ? AND m.deleted_at IS NULL
        AND (? = '' OR m.text_content LIKE ? OR m.url LIKE ?)
-     ORDER BY m.created_at DESC LIMIT ?`
-  ).bind(c.var.device?.id || 'web', c.var.user.id, query, search, search, limit).all()
-  const messages = rows.results as unknown as Array<{ id: string }>
+       AND (? = '' OR m.created_at < ? OR (m.created_at = ? AND m.id < ?))
+     ORDER BY m.created_at DESC, m.id DESC LIMIT ?`
+  ).bind(c.var.device?.id || 'web', c.var.user.id, query, search, search, before, before, before, beforeId, limit + 1).all()
+  const messages = (rows.results as unknown as Array<{ id: string }>).slice(0, limit)
   let attachments: Array<Record<string, unknown>> = []
   if (messages.length) {
     const placeholders = messages.map(() => '?').join(',')
@@ -234,7 +242,7 @@ app.get('/api/messages', async (c) => {
     list.push({ attachment_key: attachment.attachment_key, thumbnail_key: attachment.thumbnail_key, content_type: attachment.content_type })
     grouped.set(String(attachment.message_id), list)
   }
-  return c.json({ messages: messages.map(message => ({ ...message, attachments: grouped.get(message.id) || [] })) })
+  return c.json({ messages: messages.map(message => ({ ...message, attachments: grouped.get(message.id) || [] })), more: rows.results.length > limit })
 })
 
 app.post('/api/messages', async (c) => {

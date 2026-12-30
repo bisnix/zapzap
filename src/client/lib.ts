@@ -42,16 +42,42 @@ export function addImages(current: File[], incoming: File[]): { files: File[]; e
   return { files, error }
 }
 
-/** Holds each delete back so it can be undone: the server removes image files for good once asked. */
+/**
+ * Holds each delete back so it can be undone: the server removes image files for good once asked.
+ * Every delete or undo restarts the wait, so all pending ones stay undoable while Undo is on screen.
+ */
 export function createDeleter(send: (id: string) => Promise<void>, delay = 5000) {
-  const waiting = new Map<string, ReturnType<typeof setTimeout>>()
+  const waiting = new Map<string, ReturnType<typeof setTimeout> | undefined>()
   function commit(id: string) {
     clearTimeout(waiting.get(id))
     if (waiting.delete(id)) void send(id)
   }
+  function restart() {
+    for (const [id, timer] of waiting) { clearTimeout(timer); waiting.set(id, setTimeout(() => commit(id), delay)) }
+  }
   return {
-    remove(id: string) { waiting.set(id, setTimeout(() => commit(id), delay)) },
-    undo(id: string) { clearTimeout(waiting.get(id)); return waiting.delete(id) },
+    remove(id: string) { waiting.set(id, waiting.get(id)); restart() },
+    /** Brings back the newest pending delete, or the given one. Returns its id. */
+    undo(id = [...waiting.keys()].pop()) {
+      if (id === undefined || !waiting.has(id)) return undefined
+      clearTimeout(waiting.get(id)); waiting.delete(id); restart()
+      return id
+    },
     flush() { for (const id of [...waiting.keys()]) commit(id) },
   }
+}
+
+type Cursor = { id: string; created_at: string }
+
+/** Loads the newest `count` pages, each one starting after the last card of the page before. */
+export async function loadPages<M extends Cursor>(fetchPage: (before?: M) => Promise<{ messages: M[]; more?: boolean }>, count: number) {
+  const messages: M[] = []
+  let more = false
+  for (let page = 0; page < count; page++) {
+    const result = await fetchPage(messages[messages.length - 1])
+    messages.push(...result.messages)
+    more = Boolean(result.more)
+    if (!more) break
+  }
+  return { messages, more }
 }

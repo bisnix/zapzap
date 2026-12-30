@@ -87,6 +87,7 @@ export function Compose({ t, wide, initialText, onSent }: Props) {
   return <>
     <div class="compose-bar">
       {input}
+      {!open && error && <button type="button" class="error compose-error" role="alert" onClick={() => setOpen(true)}>{t(error)}</button>}
       <div class="compose-pill">
         {add}
         <button type="button" class="compose-fake" onClick={() => setOpen(true)}>{text.trim() || t('writeOrPaste')}</button>
