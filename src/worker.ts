@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { sendPushNotification } from '@mmmike/web-push/send'
-import { fetchPreviewImage } from './preview.ts'
+import { fetchPreview, fetchPreviewImage } from './preview.ts'
 
 type Env = {
   Bindings: {
@@ -38,7 +38,7 @@ app.use('*', async (c, next) => {
   c.header('Referrer-Policy', 'no-referrer')
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
   // Link previews set their own caching, so a card does not refetch the site on every visit.
-  if ((c.req.path.startsWith('/api/') && c.req.path !== '/api/preview') || c.req.path.startsWith('/auth/')) c.header('Cache-Control', 'no-store')
+  if ((c.req.path.startsWith('/api/') && !c.req.path.startsWith('/api/preview/')) || c.req.path.startsWith('/auth/')) c.header('Cache-Control', 'no-store')
 })
 
 function now() { return new Date().toISOString() }
@@ -328,9 +328,16 @@ app.get('/api/uploads/*', async (c) => {
   return new Response(object.body, { headers })
 })
 
-app.get('/api/preview', async (c) => {
+// Two addresses, so the browser can cache the title apart from the picture.
+app.get('/api/preview/page', async (c) => {
   const url = c.req.query('url') || ''
-  const image = url.length <= MAX_URL_LENGTH ? await fetchPreviewImage(url) : null
+  const page = url.length <= MAX_URL_LENGTH ? await fetchPreview(url) : null
+  return c.json(page ?? { title: null, image: null }, 200, { 'Cache-Control': `private, max-age=${page ? 604800 : 3600}` })
+})
+
+app.get('/api/preview/image', async (c) => {
+  const src = c.req.query('src') || ''
+  const image = src.length <= MAX_URL_LENGTH ? await fetchPreviewImage(src) : null
   if (!image) return c.body(null, 404, { 'Cache-Control': 'private, max-age=3600' })
   return c.body(image.body, 200, { 'Content-Type': image.type, 'Content-Security-Policy': "default-src 'none'", 'Cache-Control': 'private, max-age=604800' })
 })

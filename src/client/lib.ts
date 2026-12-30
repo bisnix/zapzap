@@ -9,6 +9,9 @@ export const MAX_TOTAL_BYTES = 50 * 1024 * 1024
 
 export const isUrl = (value: string) => /^https?:\/\/\S+$/.test(value.trim())
 
+/** For display only: copy, open and edit keep the full address. */
+export const shortUrl = (value: string) => value.trim().replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
+
 export function kindOf(message: Pick<Message, 'type' | 'text_content'>): Kind {
   if (message.type === 'image') return 'image'
   if (message.type === 'link' || isUrl(message.text_content || '')) return 'link'

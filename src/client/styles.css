@@ -84,6 +84,13 @@ small { font-size:13px; color:var(--soft); }
 .row-title { overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.4; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow:hidden; }
 .expanded .row-title { display:block; }
 .unread .row-title { font-weight:650; }
+/* A bare link keeps room for a two-line title, so the card does not jump when the title arrives. */
+.bare-link:not(.editing) .row-main { display:flex; flex-direction:column; justify-content:center; min-height:66px; }
+.bare-link .row-title a { color:inherit; text-decoration:none; }
+.bare-link:not(.expanded) .row-title { -webkit-line-clamp:2; flex:none; }
+.bare-link .row-title .page-title { font-weight:600; }
+.bare-link.unread .row-title .page-title { font-weight:700; }
+.bare-link:not(.expanded) .row-title:has(.short-url) { display:block; white-space:nowrap; text-overflow:ellipsis; }
 .row-sub { margin-top:2px; font-size:13px; color:var(--soft); overflow-wrap:anywhere; }
 .row-images { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
 .row-images button { padding:0; line-height:0; }

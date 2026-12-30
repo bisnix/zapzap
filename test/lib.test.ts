@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { kindOf, dayKey, pastedImages, addImages, createDeleter } from '../src/client/lib.ts'
+import { kindOf, dayKey, pastedImages, addImages, createDeleter, shortUrl } from '../src/client/lib.ts'
 
 test('a note that is only a URL counts as a link', () => {
   assert.equal(kindOf({ type: 'text', text_content: ' https://kopi.example/a ' }), 'link')
@@ -49,4 +49,10 @@ test('leaving the page sends what is still waiting', () => {
   const deleter = createDeleter(async id => { sent.push(id) }, 10_000)
   deleter.remove('a'); deleter.flush(); deleter.flush()
   assert.deepEqual(sent, ['a'])
+})
+
+test('shortens an address for display only', () => {
+  assert.equal(shortUrl('https://www.example.com/'), 'example.com')
+  assert.equal(shortUrl(' http://youtu.be/abc?t=1 '), 'youtu.be/abc?t=1')
+  assert.equal(shortUrl('not an address'), 'not an address')
 })

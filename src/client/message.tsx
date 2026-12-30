@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { kindOf, type Message } from './lib.ts'
+import { kindOf, shortUrl, type Message } from './lib.ts'
 import { copyMessage, imagesOf, textOf } from './media.ts'
 import type { T } from './i18n.ts'
+import { useLinkPreview } from './link.ts'
 import { CheckIcon, CopyIcon, EditIcon, ImageIcon, LinkIcon, MoreIcon, NoteIcon, OpenIcon, TrashIcon } from './icons.tsx'
 
 type Props = { message: Message; t: T; time: string; onRead: () => void; onDelete: () => void; onEdit: (text: string) => Promise<void>; onImage: (index: number) => void }
@@ -19,10 +20,10 @@ function focusEnd(area: HTMLTextAreaElement | null) {
 const host = (value: string) => { try { return new URL(value).hostname.replace(/^www\./, '') } catch { return '' } }
 
 // The link's own picture, small and badged so it never reads as an image card. Without one: the link icon.
-function LinkTile({ url }: { url: string }) {
+function LinkTile({ src }: { src?: string | null }) {
   const [state, setState] = useState<'wait' | 'ok' | 'none'>('wait')
   return <span class={`tile link-tile${state === 'ok' ? ' has-preview' : ''}`}>
-    {state !== 'none' && <img alt="" loading="lazy" src={`/api/preview?url=${encodeURIComponent(url)}`} onLoad={() => setState('ok')} onError={() => setState('none')} />}
+    {src && state !== 'none' && <img alt="" loading="lazy" src={`/api/preview/image?src=${encodeURIComponent(src)}`} onLoad={() => setState('ok')} onError={() => setState('none')} />}
     <LinkIcon />
   </span>
 }
@@ -52,8 +53,12 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
   const unread = !message.read_at
   const url = kind === 'link' ? message.url || message.text_content?.trim() || '' : ''
   const imageLabel = images.length === 1 ? t('oneImage') : t('nImages', { n: images.length })
-  // A sent tab has a title and a URL: show the title, keep the address in the line below.
-  const title = kind === 'link' && message.text_content && message.text_content.trim() !== url ? message.text_content : text || t('image')
+  // A note or a sent tab's title stays as written. A bare address shows the page's own title instead.
+  const note = kind === 'link' && message.text_content && message.text_content.trim() !== url ? message.text_content : ''
+  const bare = Boolean(url) && !note
+  const row = useRef<HTMLElement>(null)
+  const preview = useLinkPreview(url, row)
+  const title = note || text || t('image')
   const details = [url && host(url), images.length && imageLabel, time, message.sender_name || t('webApp')].filter(Boolean).join(' · ')
 
   async function copy() {
@@ -92,12 +97,13 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
     setExpanded(value => !value)
   }
 
-  return <article class={`row${unread ? ' unread' : ''}${expanded ? ' expanded' : ''}${editing ? ' editing' : ''}${menu ? ' menu' : ''}`} onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}>
+  return <article ref={row} class={`row${bare ? ' bare-link' : ''}${unread ? ' unread' : ''}${expanded ? ' expanded' : ''}${editing ? ' editing' : ''}${menu ? ' menu' : ''}`} onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}>
     {offset !== 0 && <div class={`swipe ${offset < 0 ? 'swipe-delete' : 'swipe-read'}`}>{offset < 0 ? <><TrashIcon />{t('remove')}</> : <><CheckIcon />{t('markRead')}</>}</div>}
     <div class="row-body" style={offset ? { transform: `translateX(${offset}px)` } : undefined}>
-      {kind === 'link' && url ? <LinkTile key={url} url={url} /> : <span class="tile">{kind === 'link' ? <LinkIcon /> : kind === 'image' ? <ImageIcon /> : <NoteIcon />}</span>}
+      {kind === 'link' && url ? <LinkTile key={preview?.image || url} src={preview?.image} /> : <span class="tile">{kind === 'link' ? <LinkIcon /> : kind === 'image' ? <ImageIcon /> : <NoteIcon />}</span>}
       <div class="row-main" tabIndex={0} aria-expanded={expanded} onClick={toggle} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setExpanded(value => !value) } }}>
-        {draft === null ? <div class="row-title">{linkify(title)}</div> : <form class="editor" onSubmit={event => { event.preventDefault(); void save() }}>
+        {draft === null ? bare ? <div class="row-title"><a class={preview?.title ? 'page-title' : 'short-url'} href={url} target="_blank" rel="noreferrer">{preview?.title || shortUrl(url)}</a></div>
+          : <div class="row-title">{linkify(title)}</div> : <form class="editor" onSubmit={event => { event.preventDefault(); void save() }}>
           <textarea ref={focusEnd} aria-label={t('messageLabel')} placeholder={t('addNote')} value={draft} rows={3} maxLength={10000} onInput={event => setDraft(event.currentTarget.value)} onKeyDown={editorKey} />
           {failed && <p class="error" role="alert">{t('editFailed')}</p>}
           <div><button type="button" class="action tap" onClick={() => setDraft(null)}>{t('cancel')}</button><button class="primary tap" disabled={!canSave}>{t('save')}</button></div>
