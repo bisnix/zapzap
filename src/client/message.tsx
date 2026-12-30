@@ -1,8 +1,8 @@
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { kindOf, type Message } from './lib.ts'
 import { copyMessage, imagesOf, textOf } from './media.ts'
 import type { T } from './i18n.ts'
-import { CheckIcon, CopyIcon, EditIcon, ImageIcon, LinkIcon, NoteIcon, OpenIcon, TrashIcon } from './icons.tsx'
+import { CheckIcon, CopyIcon, EditIcon, ImageIcon, LinkIcon, MoreIcon, NoteIcon, OpenIcon, TrashIcon } from './icons.tsx'
 
 type Props = { message: Message; t: T; time: string; onRead: () => void; onDelete: () => void; onEdit: (text: string) => Promise<void>; onImage: (index: number) => void }
 
@@ -18,8 +18,27 @@ function focusEnd(area: HTMLTextAreaElement | null) {
 }
 const host = (value: string) => { try { return new URL(value).hostname.replace(/^www\./, '') } catch { return '' } }
 
+// The link's own picture, small and badged so it never reads as an image card. Without one: the link icon.
+function LinkTile({ url }: { url: string }) {
+  const [state, setState] = useState<'wait' | 'ok' | 'none'>('wait')
+  return <span class={`tile link-tile${state === 'ok' ? ' has-preview' : ''}`}>
+    {state !== 'none' && <img alt="" loading="lazy" src={`/api/preview?url=${encodeURIComponent(url)}`} onLoad={() => setState('ok')} onError={() => setState('none')} />}
+    <LinkIcon />
+  </span>
+}
+
 export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage }: Props) {
   const [expanded, setExpanded] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const actions = useRef<HTMLDivElement>(null)
+  // The three-dot menu (wide touch screens) closes on a tap elsewhere or Escape.
+  useEffect(() => {
+    if (!menu) return
+    const outside = (event: Event) => { if (!actions.current?.contains(event.target as Node)) setMenu(false) }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenu(false) }
+    document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape)
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape) }
+  }, [menu])
   const [copied, setCopied] = useState(false)
   const [offset, setOffset] = useState(0)
   const [draft, setDraft] = useState<string | null>(null)
@@ -73,10 +92,10 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
     setExpanded(value => !value)
   }
 
-  return <article class={`row${unread ? ' unread' : ''}${expanded ? ' expanded' : ''}${editing ? ' editing' : ''}`} onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}>
+  return <article class={`row${unread ? ' unread' : ''}${expanded ? ' expanded' : ''}${editing ? ' editing' : ''}${menu ? ' menu' : ''}`} onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}>
     {offset !== 0 && <div class={`swipe ${offset < 0 ? 'swipe-delete' : 'swipe-read'}`}>{offset < 0 ? <><TrashIcon />{t('remove')}</> : <><CheckIcon />{t('markRead')}</>}</div>}
     <div class="row-body" style={offset ? { transform: `translateX(${offset}px)` } : undefined}>
-      <span class="tile">{kind === 'link' ? <LinkIcon /> : kind === 'image' ? <ImageIcon /> : <NoteIcon />}</span>
+      {kind === 'link' && url ? <LinkTile key={url} url={url} /> : <span class="tile">{kind === 'link' ? <LinkIcon /> : kind === 'image' ? <ImageIcon /> : <NoteIcon />}</span>}
       <div class="row-main" tabIndex={0} aria-expanded={expanded} onClick={toggle} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setExpanded(value => !value) } }}>
         {draft === null ? <div class="row-title">{linkify(title)}</div> : <form class="editor" onSubmit={event => { event.preventDefault(); void save() }}>
           <textarea ref={focusEnd} aria-label={t('messageLabel')} placeholder={t('addNote')} value={draft} rows={3} maxLength={10000} onInput={event => setDraft(event.currentTarget.value)} onKeyDown={editorKey} />
@@ -88,14 +107,15 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
           <img loading="lazy" src={`/api/uploads/${image.thumbnail_key || image.attachment_key}`} alt={t('imageN', { n: index + 1 })} />
         </button>)}</div>}
       </div>
-      <div class="row-actions">
-        <div class="row-more">
+      <div class="row-actions" ref={actions}>
+        <div class="row-more" onClick={() => setMenu(false)}>
           {url && <a class="action tap open-action" href={url} target="_blank" rel="noreferrer"><OpenIcon />{t('open')}</a>}
           {unread && <button type="button" class="action tap" onClick={onRead}><CheckIcon />{t('markRead')}</button>}
           <button type="button" class="action tap" onClick={edit}><EditIcon />{t('edit')}</button>
           <button type="button" class="action danger tap" onClick={onDelete}><TrashIcon />{t('remove')}</button>
         </div>
         <button type="button" class={`copy tap${copied ? ' copied' : ''}`} aria-label={t('copy')} title={t('copy')} onClick={copy}>{copied ? <CheckIcon /> : <CopyIcon />}<span aria-live="polite">{t(copied ? 'copied' : 'copy')}</span></button>
+        <button type="button" class="more-button tap" aria-label={t('moreActions')} aria-expanded={menu} onClick={() => setMenu(value => !value)}><MoreIcon /></button>
       </div>
     </div>
   </article>

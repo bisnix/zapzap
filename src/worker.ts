@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { sendPushNotification } from '@mmmike/web-push/send'
+import { fetchPreviewImage } from './preview.ts'
 
 type Env = {
   Bindings: {
@@ -36,7 +37,8 @@ app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Referrer-Policy', 'no-referrer')
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-  if (c.req.path.startsWith('/api/') || c.req.path.startsWith('/auth/')) c.header('Cache-Control', 'no-store')
+  // Link previews set their own caching, so a card does not refetch the site on every visit.
+  if ((c.req.path.startsWith('/api/') && c.req.path !== '/api/preview') || c.req.path.startsWith('/auth/')) c.header('Cache-Control', 'no-store')
 })
 
 function now() { return new Date().toISOString() }
@@ -324,6 +326,13 @@ app.get('/api/uploads/*', async (c) => {
   headers.set('etag', object.httpEtag)
   headers.set('Cache-Control', 'private, max-age=3600')
   return new Response(object.body, { headers })
+})
+
+app.get('/api/preview', async (c) => {
+  const url = c.req.query('url') || ''
+  const image = url.length <= MAX_URL_LENGTH ? await fetchPreviewImage(url) : null
+  if (!image) return c.body(null, 404, { 'Cache-Control': 'private, max-age=3600' })
+  return c.body(image.body, 200, { 'Content-Type': image.type, 'Content-Security-Policy': "default-src 'none'", 'Cache-Control': 'private, max-age=604800' })
 })
 
 app.get('/api/devices', async (c) => {

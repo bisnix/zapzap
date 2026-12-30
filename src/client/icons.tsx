@@ -13,6 +13,7 @@ export const ImageIcon = () => <Line><rect x="3" y="4" width="18" height="16" rx
 export const CopyIcon = () => <Line><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></Line>
 export const CheckIcon = () => <Line width={2.2}><path d="M4 12.5l5 5L20 6.5" /></Line>
 export const EditIcon = () => <Line><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" /><path d="m13.5 6.500 4 4" /></Line>
+export const MoreIcon = () => <Line><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3" /></Line>
 export const TrashIcon = () => <Line><path d="M3 6h18" /><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></Line>
 export const OpenIcon = () => <Line><path d="M14 4h6v6" /><path d="M20 4 10 14" /><path d="M20 14v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" /></Line>
 export const XIcon = () => <Line><path d="M6 6l12 12M18 6 6 18" /></Line>

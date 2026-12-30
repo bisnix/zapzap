@@ -71,9 +71,15 @@ small { font-size:13px; color:var(--soft); }
 .swipe { position:absolute; top:0; bottom:0; width:104px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; font-size:13px; font-weight:600; }
 .swipe-delete { right:0; background:var(--danger); color:var(--ondanger); }
 .swipe-read { left:0; background:var(--goldsoft); color:var(--goldink); }
-.row-body { position:relative; display:grid; grid-template-columns:40px minmax(0,1fr) 48px; column-gap:12px; padding:12px 8px 12px 20px; background:var(--paper); }
-.tile { display:grid; place-items:center; width:40px; height:40px; margin-top:2px; border-radius:12px; background:var(--tile); color:var(--soft); }
+.row-body { position:relative; display:grid; grid-template-columns:56px minmax(0,1fr) 48px; column-gap:12px; padding:12px 8px 12px 20px; background:var(--paper); }
+.tile { display:grid; place-items:center; justify-self:center; flex:none; width:40px; height:40px; margin-top:2px; border-radius:12px; background:var(--tile); color:var(--soft); }
 .unread .tile { background:var(--goldsoft); color:var(--goldink); }
+/* Link preview */
+.link-tile { position:relative; width:56px; height:56px; }
+.link-tile img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:inherit; opacity:0; }
+.link-tile.has-preview img { opacity:1; }
+.link-tile.has-preview svg { position:absolute; right:-4px; bottom:-4px; width:22px; height:22px; padding:4px; border-radius:11px; background:var(--ink); color:var(--onink); }
+.more-button { display:none; }
 .row-main { min-width:0; cursor:pointer; border-radius:6px; }
 .row-title { overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.4; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow:hidden; }
 .expanded .row-title { display:block; }
@@ -230,9 +236,19 @@ small { font-size:13px; color:var(--soft); }
   .toast.rise { animation:none; }
   .lightbox-main { padding-top:0; }
 }
-@media (min-width:760px) and (hover:none) { .row-more { visibility:visible; } }
+/* Wide touch screens (tablet landscape): only Copy shows, the rest sit behind three dots. */
+@media (min-width:760px) and (hover:none), (min-width:760px) and (pointer:coarse) {
+  .row-actions { position:relative; }
+  .action, .copy { height:44px; min-height:44px; }
+  .more-button { display:grid; place-items:center; flex:none; width:44px; height:44px; padding:0; border:1px solid var(--line2); border-radius:10px; background:var(--surface); }
+  .row .row-more { display:none; position:absolute; z-index:4; top:48px; right:0; flex-direction:column; gap:4px; min-width:180px; padding:6px; background:var(--surface); border:1px solid var(--line); border-radius:14px; box-shadow:0 10px 30px rgba(35,31,20,.2); }
+  .row.menu { z-index:4; overflow:visible; }
+  .row.menu .row-more { display:flex; visibility:visible; }
+  .row-more .action { justify-content:flex-start; padding:0 12px; }
+  .editing .more-button { display:none; }
+}
 /* With a pointer the actions float over the row's top edge, so hidden ones take no room from the text. */
-@media (min-width:760px) and (hover:hover) {
+@media (min-width:760px) and (hover:hover) and (pointer:fine) {
   .row { overflow:visible; }
   .row-more { position:absolute; z-index:2; top:-20px; right:112px; flex-wrap:nowrap; gap:4px; padding:4px; background:var(--surface); border:1px solid var(--line); border-radius:14px; box-shadow:0 6px 18px rgba(35,31,20,.14); }
   .row-more .action { min-height:32px; height:32px; }
