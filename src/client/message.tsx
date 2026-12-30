@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { kindOf, shortUrl, type Message } from './lib.ts'
 import { copyMessage, imagesOf, textOf } from './media.ts'
 import type { T } from './i18n.ts'
@@ -32,14 +32,32 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
   const [expanded, setExpanded] = useState(false)
   const [menu, setMenu] = useState(false)
   const actions = useRef<HTMLDivElement>(null)
-  // The three-dot menu (wide touch screens) closes on a tap elsewhere or Escape.
+  // The three-dot menu (wide screens) closes on a click elsewhere, on Escape, or when Tab leaves it.
   useEffect(() => {
     if (!menu) return
     const outside = (event: Event) => { if (!actions.current?.contains(event.target as Node)) setMenu(false) }
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenu(false) }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setMenu(false); actions.current?.querySelector<HTMLElement>('.more-button')?.focus() } }
     document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape)
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape) }
   }, [menu])
+  // Open upward when there is no room below; on a very short screen, scroll inside the panel.
+  useLayoutEffect(() => {
+    const panel = actions.current?.querySelector<HTMLElement>('.row-more')
+    if (!panel) return
+    panel.classList.remove('up'); panel.style.maxHeight = ''
+    if (!menu || getComputedStyle(panel).position !== 'absolute') return
+    const box = panel.getBoundingClientRect()
+    if (box.bottom <= window.innerHeight - 8) return
+    const header = document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0
+    const above = actions.current!.getBoundingClientRect().top - header - 8
+    const below = window.innerHeight - box.top - 8
+    if (above > below) panel.classList.add('up')
+    if (Math.max(above, below) < box.height) panel.style.maxHeight = `${Math.max(above, below)}px`
+  }, [menu])
+  function leaveMenu(event: FocusEvent) {
+    // Safari does not focus a tapped button, so "focus went nowhere" is not a reason to close.
+    if (event.relatedTarget && !actions.current?.contains(event.relatedTarget as Node)) setMenu(false)
+  }
   const [copied, setCopied] = useState(false)
   const [offset, setOffset] = useState(0)
   const [draft, setDraft] = useState<string | null>(null)
@@ -115,7 +133,9 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
           <img loading="lazy" src={`/api/uploads/${image.thumbnail_key || image.attachment_key}`} alt={t('imageN', { n: index + 1 })} />
         </button>)}</div>}
       </div>
-      <div class="row-actions" ref={actions}>
+      <div class="row-actions" ref={actions} onFocusOut={leaveMenu}>
+        <button type="button" class={`copy tap${copied ? ' copied' : ''}`} aria-label={t('copy')} title={t('copy')} onClick={copy}>{copied ? <CheckIcon /> : <CopyIcon />}<span aria-live="polite">{t(copied ? 'copied' : 'copy')}</span></button>
+        <button type="button" class="more-button tap" aria-label={t('moreActions')} aria-expanded={menu} onClick={() => setMenu(value => !value)}><MoreIcon /></button>
         <div class="row-more" onClick={() => setMenu(false)}>
           {url && <a class="action tap open-action" href={url} target="_blank" rel="noreferrer"><OpenIcon />{t('open')}</a>}
           {trashed ? <button type="button" class="action tap" onClick={onRestore}><RestoreIcon />{t('restore')}</button> : <>
@@ -125,8 +145,6 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
             <button type="button" class="action danger tap" onClick={onDelete}><TrashIcon />{t('remove')}</button>
           </>}
         </div>
-        <button type="button" class={`copy tap${copied ? ' copied' : ''}`} aria-label={t('copy')} title={t('copy')} onClick={copy}>{copied ? <CheckIcon /> : <CopyIcon />}<span aria-live="polite">{t(copied ? 'copied' : 'copy')}</span></button>
-        <button type="button" class="more-button tap" aria-label={t('moreActions')} aria-expanded={menu} onClick={() => setMenu(value => !value)}><MoreIcon /></button>
       </div>
     </div>
   </article>
