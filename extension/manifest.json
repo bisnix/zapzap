@@ -2,18 +2,20 @@
   "manifest_version": 3,
   "name": "Zapzap — send to your devices",
   "version": "0.1.0",
-  "description": "Kirim teks, link, dan tab aktif ke inbox Zapzap.",
+  "description": "Send text, links, images, and the active tab to your Zapzap inbox.",
   "permissions": ["activeTab", "storage", "tabs", "contextMenus"],
   "host_permissions": ["https://zapzap.bisnix.workers.dev/*"],
   "action": {
     "default_title": "Zapzap",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png" },
     "default_popup": "popup.html"
   },
   "background": { "service_worker": "background.js", "type": "module" },
   "commands": {
     "send-active-tab": {
-      "description": "Kirim tab aktif ke Zapzap"
+      "description": "Send the active tab to Zapzap"
     }
   },
-  "options_page": "options.html"
+  "options_page": "options.html",
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
 }

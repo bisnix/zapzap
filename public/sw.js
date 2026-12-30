@@ -1,7 +1,7 @@
 self.addEventListener('push', event => {
-  const payload = event.data ? event.data.json() : { title: 'Zapzap', body: 'Ada pesan baru.' }
+  const payload = event.data ? event.data.json() : { title: 'Zapzap', body: 'New message.' }
   event.waitUntil(self.registration.showNotification(payload.title || 'Zapzap', {
-    body: payload.body || 'Ada pesan baru.',
+    body: payload.body || 'New message.',
     tag: payload.tag || 'zapzap-messages',
     icon: '/icon.svg',
     data: { url: payload.url || '/' },

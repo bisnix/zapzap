@@ -1,7 +1,7 @@
 {
   "name": "Zapzap",
   "short_name": "Zapzap",
-  "description": "Personal cloud inbox untuk teks, link, dan gambar.",
+  "description": "Personal cloud inbox for text, links, and images.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f4f1ea",

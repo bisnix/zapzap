@@ -1,0 +1,75 @@
+import { useRef, useState } from 'preact/hooks'
+import { kindOf, type Message } from './lib.ts'
+import { copyMessage, imagesOf, textOf } from './media.ts'
+import type { T } from './i18n.ts'
+import { CheckIcon, CopyIcon, ImageIcon, LinkIcon, NoteIcon, OpenIcon, TrashIcon } from './icons.tsx'
+
+type Props = { message: Message; t: T; time: string; onRead: () => void; onDelete: () => void; onImage: (index: number) => void }
+
+function linkify(value: string) {
+  return value.split(/(https?:\/\/[^\s]+)/g).map((part, index) => /^https?:\/\//.test(part)
+    ? <a key={index} href={part} target="_blank" rel="noreferrer">{part}</a> : part)
+}
+const host = (value: string) => { try { return new URL(value).hostname.replace(/^www\./, '') } catch { return '' } }
+
+export function MessageRow({ message, t, time, onRead, onDelete, onImage }: Props) {
+  const [expanded, setExpanded] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [offset, setOffset] = useState(0)
+  const start = useRef<{ x: number; y: number; swiping: boolean } | null>(null)
+  const kind = kindOf(message)
+  const images = imagesOf(message)
+  const text = textOf(message)
+  const unread = !message.read_at
+  const url = kind === 'link' ? message.url || message.text_content?.trim() || '' : ''
+  const imageLabel = images.length === 1 ? t('oneImage') : t('nImages', { n: images.length })
+  // A sent tab has a title and a URL: show the title, keep the address in the line below.
+  const title = kind === 'link' && message.text_content && message.text_content.trim() !== url ? message.text_content : text || t('image')
+  const details = [url && host(url), images.length && imageLabel, time, message.sender_name || t('webApp')].filter(Boolean).join(' · ')
+
+  async function copy() {
+    try { await copyMessage(message); setCopied(true); window.setTimeout(() => setCopied(false), 1600) } catch { /* clipboard refused */ }
+  }
+  function touchStart(event: TouchEvent) { start.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, swiping: false } }
+  function touchMove(event: TouchEvent) {
+    const from = start.current
+    if (!from) return
+    const dx = event.touches[0].clientX - from.x; const dy = event.touches[0].clientY - from.y
+    if (!from.swiping) {
+      if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) { start.current = null; return }
+      if (Math.abs(dx) < 12) return
+      from.swiping = true
+    }
+    setOffset(Math.max(-104, Math.min(unread ? 104 : 0, dx)))
+  }
+  function touchEnd() {
+    if (offset < -70) onDelete(); else if (offset > 70) onRead()
+    setOffset(0); start.current = null
+  }
+  function toggle(event: Event) {
+    if ((event.target as HTMLElement).closest('a,button') || window.getSelection()?.toString()) return
+    setExpanded(value => !value)
+  }
+
+  return <article class={`row${unread ? ' unread' : ''}${expanded ? ' expanded' : ''}`} onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}>
+    {offset !== 0 && <div class={`swipe ${offset < 0 ? 'swipe-delete' : 'swipe-read'}`}>{offset < 0 ? <><TrashIcon />{t('remove')}</> : <><CheckIcon />{t('markRead')}</>}</div>}
+    <div class="row-body" style={offset ? { transform: `translateX(${offset}px)` } : undefined}>
+      <span class="tile">{kind === 'link' ? <LinkIcon /> : kind === 'image' ? <ImageIcon /> : <NoteIcon />}</span>
+      <div class="row-main" tabIndex={0} aria-expanded={expanded} onClick={toggle} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setExpanded(value => !value) } }}>
+        <div class="row-title">{linkify(title)}</div>
+        <div class="row-sub">{details}</div>
+        {images.length > 0 && <div class="row-images">{images.map((image, index) => <button type="button" class="tap" key={image.attachment_key} aria-label={`${t('openImages')} ${index + 1}`} onClick={() => onImage(index)}>
+          <img loading="lazy" src={`/api/uploads/${image.thumbnail_key || image.attachment_key}`} alt={t('imageN', { n: index + 1 })} />
+        </button>)}</div>}
+      </div>
+      <div class="row-actions">
+        <div class="row-more">
+          {url && <a class="action tap open-action" href={url} target="_blank" rel="noreferrer"><OpenIcon />{t('open')}</a>}
+          {unread && <button type="button" class="action tap" onClick={onRead}><CheckIcon />{t('markRead')}</button>}
+          <button type="button" class="action danger tap" onClick={onDelete}><TrashIcon />{t('remove')}</button>
+        </div>
+        <button type="button" class={`copy tap${copied ? ' copied' : ''}`} aria-label={t('copy')} title={t('copy')} onClick={copy}>{copied ? <CheckIcon /> : <CopyIcon />}<span aria-live="polite">{t(copied ? 'copied' : 'copy')}</span></button>
+      </div>
+    </div>
+  </article>
+}
