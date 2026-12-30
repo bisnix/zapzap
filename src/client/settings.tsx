@@ -2,11 +2,11 @@ import { useEffect, useState } from 'preact/hooks'
 import type { Device } from './lib.ts'
 import { api, pushSubscription, setNotifications } from './media.ts'
 import { dictionaries, type Key, type Lang, type T } from './i18n.ts'
-import { BackIcon, HomeIcon, LaptopIcon, LogOutIcon, PhoneIcon, PlusIcon, XIcon } from './icons.tsx'
+import { BackIcon, HomeIcon, LaptopIcon, LogOutIcon, PhoneIcon, PlusIcon, TrashIcon, XIcon } from './icons.tsx'
 
-type Props = { t: T; wide: boolean; lang: Lang; onLang: (lang: Lang) => void; email: string; format: (value: string) => string; onClose: () => void }
+type Props = { t: T; wide: boolean; lang: Lang; onLang: (lang: Lang) => void; email: string; format: (value: string) => string; onClose: () => void; onTrash: () => void }
 
-export function Settings({ t, wide, lang, onLang, email, format, onClose }: Props) {
+export function Settings({ t, wide, lang, onLang, email, format, onClose, onTrash }: Props) {
   const [devices, setDevices] = useState<Device[] | null>(null)
   const [code, setCode] = useState('')
   const [notify, setNotify] = useState(false)
@@ -66,6 +66,10 @@ export function Settings({ t, wide, lang, onLang, email, format, onClose }: Prop
           <button type="button" class="text-button danger tap" aria-label={`${t('revoke')} ${device.name}`} onClick={() => revoke(device.id)}>{t('revoke')}</button>
         </div>)}
         {code && <div class="pair-code"><strong>{t('codeFor')}</strong><output>{code.slice(0, 3)} {code.slice(3)}</output><small>{t('codeHint')}</small></div>}
+      </section>
+      <section class="inline">
+        <div><h3>{t('trash')}</h3></div>
+        <button type="button" class="text-button tap" onClick={onTrash}><TrashIcon />{t('open')}</button>
       </section>
       {!wide && <section class="install"><HomeIcon /><div><h3>{t('install')}</h3><small>{t('installHint')}</small></div></section>}
       <section class="inline">

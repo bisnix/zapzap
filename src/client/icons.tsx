@@ -15,6 +15,8 @@ export const CheckIcon = () => <Line width={2.2}><path d="M4 12.5l5 5L20 6.5" />
 export const EditIcon = () => <Line><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" /><path d="m13.5 6.500 4 4" /></Line>
 export const MoreIcon = () => <Line><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3" /></Line>
 export const TrashIcon = () => <Line><path d="M3 6h18" /><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></Line>
+export const BookmarkIcon = () => <Line><path d="M6 4h12v17l-6-4-6 4z" /></Line>
+export const RestoreIcon = () => <Line><path d="M4 9h11a5 5 0 0 1 0 10H9" /><path d="m8 5-4 4 4 4" /></Line>
 export const OpenIcon = () => <Line><path d="M14 4h6v6" /><path d="M20 4 10 14" /><path d="M20 14v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" /></Line>
 export const XIcon = () => <Line><path d="M6 6l12 12M18 6 6 18" /></Line>
 export const SendIcon = () => <Line width={2.2}><path d="M12 20V5" /><path d="m5.5 11.5 6.5-6.5 6.5 6.5" /></Line>

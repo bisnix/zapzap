@@ -31,6 +31,7 @@ const MAX_ATTACHMENTS = 10
 const MAX_TOTAL_IMAGE_BYTES = 50 * 1024 * 1024
 const MAX_TEXT_LENGTH = 10_000
 const MAX_URL_LENGTH = 2_048
+const TRASH_DAYS = 30
 
 app.use('*', async (c, next) => {
   await next()
@@ -221,15 +222,19 @@ app.get('/api/messages', async (c) => {
   // Cursor for older pages: the last card of the page before. The id breaks ties between equal times.
   const before = c.req.query('before') || ''
   const beforeId = c.req.query('beforeId') || ''
+  // Trash is ordered by when a card was deleted, the other lists by when it was sent.
+  const view = c.req.query('view')
+  const sort = view === 'trash' ? 'm.trashed_at' : 'm.created_at'
+  const only = view === 'trash' ? 'm.trashed_at IS NOT NULL' : view === 'saved' ? 'm.deleted_at IS NULL AND m.saved_at IS NOT NULL' : 'm.deleted_at IS NULL'
   const rows = await c.env.DB.prepare(
-    `SELECT m.id, m.type, m.text_content, m.url, m.attachment_key, m.thumbnail_key, m.created_at, m.sender_device_id,
+    `SELECT m.id, m.type, m.text_content, m.url, m.attachment_key, m.thumbnail_key, m.created_at, m.sender_device_id, m.saved_at, m.trashed_at,
             COALESCE(mr.read_at, m.read_at) AS read_at, d.name AS sender_name
      FROM messages m LEFT JOIN message_recipients mr ON mr.message_id = m.id
        AND mr.device_id = ? LEFT JOIN devices d ON d.id = m.sender_device_id
-     WHERE m.user_id = ? AND m.deleted_at IS NULL
+     WHERE m.user_id = ? AND ${only}
        AND (? = '' OR m.text_content LIKE ? OR m.url LIKE ?)
-       AND (? = '' OR m.created_at < ? OR (m.created_at = ? AND m.id < ?))
-     ORDER BY m.created_at DESC, m.id DESC LIMIT ?`
+       AND (? = '' OR ${sort} < ? OR (${sort} = ? AND m.id < ?))
+     ORDER BY ${sort} DESC, m.id DESC LIMIT ?`
   ).bind(c.var.device?.id || 'web', c.var.user.id, query, search, search, before, before, before, beforeId, limit + 1).all()
   const messages = (rows.results as unknown as Array<{ id: string }>).slice(0, limit)
   let attachments: Array<Record<string, unknown>> = []
@@ -293,16 +298,40 @@ app.patch('/api/messages/:id/read', async (c) => {
   return c.json({ ok: true })
 })
 
+app.patch('/api/messages/:id/saved', async (c) => {
+  const body = await c.req.json<{ saved?: unknown }>().catch(() => null)
+  if (typeof body?.saved !== 'boolean') return c.json({ error: 'invalid_saved' }, 400)
+  const result = await c.env.DB.prepare(`UPDATE messages SET saved_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL`).bind(body.saved ? now() : null, c.req.param('id'), c.var.user.id).run()
+  return result.meta.changes ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404)
+})
+
+// Deleting moves a card to Trash. Its files stay until it is removed for good.
 app.delete('/api/messages/:id', async (c) => {
-  const message = await c.env.DB.prepare(`SELECT attachment_key, thumbnail_key FROM messages WHERE id = ? AND user_id = ?`).bind(c.req.param('id'), c.var.user.id).first<{ attachment_key?: string; thumbnail_key?: string }>()
-  const attachmentRows = await c.env.DB.prepare(`SELECT attachment_key, thumbnail_key FROM message_attachments WHERE message_id = ?`).bind(c.req.param('id')).all()
-  await c.env.DB.prepare(`UPDATE messages SET deleted_at = ? WHERE id = ? AND user_id = ?`).bind(now(), c.req.param('id'), c.var.user.id).run()
-  if (message?.attachment_key) await c.env.BUCKET.delete(message.attachment_key)
-  if (message?.thumbnail_key && message.thumbnail_key !== message.attachment_key) await c.env.BUCKET.delete(message.thumbnail_key)
-  for (const attachment of attachmentRows.results as unknown as Array<{ attachment_key: string; thumbnail_key?: string }>) {
-    await c.env.BUCKET.delete(attachment.attachment_key)
-    if (attachment.thumbnail_key && attachment.thumbnail_key !== attachment.attachment_key) await c.env.BUCKET.delete(attachment.thumbnail_key)
-  }
+  const stamp = now()
+  await c.env.DB.prepare(`UPDATE messages SET deleted_at = ?, trashed_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL`).bind(stamp, stamp, c.req.param('id'), c.var.user.id).run()
+  return c.body(null, 204)
+})
+
+app.post('/api/messages/:id/restore', async (c) => {
+  const result = await c.env.DB.prepare(`UPDATE messages SET deleted_at = NULL, trashed_at = NULL WHERE id = ? AND user_id = ? AND trashed_at IS NOT NULL`).bind(c.req.param('id'), c.var.user.id).run()
+  return result.meta.changes ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404)
+})
+
+/** Removes for good the cards trashed up to `until`, of one user or of everyone, with their files. */
+async function purge(env: Env['Bindings'], until: string, userId = '') {
+  const due = `SELECT id FROM messages WHERE trashed_at IS NOT NULL AND trashed_at <= ? AND (? = '' OR user_id = ?)`
+  const values = [until, userId, userId]
+  const rows = await env.DB.prepare(`SELECT attachment_key, thumbnail_key FROM messages WHERE id IN (${due})
+    UNION ALL SELECT attachment_key, thumbnail_key FROM message_attachments WHERE message_id IN (${due})`).bind(...values, ...values).all()
+  const keys = [...new Set((rows.results as unknown as Array<{ attachment_key?: string; thumbnail_key?: string }>).flatMap(row => [row.attachment_key, row.thumbnail_key]).filter((key): key is string => Boolean(key)))]
+  // Files first: if that fails, the cards are still there and the next run tries again. R2 takes 1000 at a time.
+  for (let start = 0; start < keys.length; start += 1000) await env.BUCKET.delete(keys.slice(start, start + 1000))
+  // Attachments and recipients go with their card (ON DELETE CASCADE).
+  await env.DB.prepare(`DELETE FROM messages WHERE id IN (${due})`).bind(...values).run()
+}
+
+app.delete('/api/trash', async (c) => {
+  await purge(c.env, now(), c.var.user.id)
   return c.body(null, 204)
 })
 
@@ -374,4 +403,7 @@ app.delete('/api/devices/:id', async (c) => {
 
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw))
 
-export default app
+// The daily cron trigger in wrangler.jsonc.
+export default Object.assign(app, {
+  scheduled: (_event: unknown, env: Env['Bindings']) => purge(env, new Date(Date.now() - TRASH_DAYS * 24 * 60 * 60 * 1000).toISOString()),
+})

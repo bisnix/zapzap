@@ -1,5 +1,5 @@
 export type Attachment = { attachment_key: string; thumbnail_key?: string; content_type?: string }
-export type Message = { id: string; type: string; text_content?: string; url?: string; attachment_key?: string; thumbnail_key?: string; attachments?: Attachment[]; created_at: string; read_at?: string; sender_name?: string }
+export type Message = { id: string; type: string; text_content?: string; url?: string; attachment_key?: string; thumbnail_key?: string; attachments?: Attachment[]; created_at: string; read_at?: string; sender_name?: string; saved_at?: string | null; trashed_at?: string | null }
 export type Device = { id: string; name: string; type: string; last_seen_at?: string; created_at: string }
 export type Kind = 'text' | 'link' | 'image'
 
@@ -46,7 +46,7 @@ export function addImages(current: File[], incoming: File[]): { files: File[]; e
 }
 
 /**
- * Holds each delete back so it can be undone: the server removes image files for good once asked.
+ * Holds each delete back so it can be undone on the spot, before the card moves to Trash.
  * Every delete or undo restarts the wait, so all pending ones stay undoable while Undo is on screen.
  */
 export function createDeleter(send: (id: string) => Promise<void>, delay = 5000) {

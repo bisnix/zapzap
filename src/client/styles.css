@@ -61,7 +61,17 @@ small { font-size:13px; color:var(--soft); }
 .inbox-head span { color:var(--goldtext); font-size:13px; font-weight:600; }
 .filters { display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; }
 .filters button { min-height:44px; padding:0 14px; border:1px solid var(--line2); border-radius:22px; color:var(--soft); font-size:13px; font-weight:600; white-space:nowrap; }
+.filters button svg { display:block; width:17px; height:17px; }
+@media (max-width:759px) { .filters { gap:6px; } .filters button { min-width:44px; padding:0 12px; } }
 .filters button[aria-pressed="true"] { background:var(--ink); border-color:var(--ink); color:var(--onink); }
+.trash-head { padding:8px 20px 4px; }
+.trash-head > div:first-child { display:flex; align-items:center; gap:4px; margin-left:-12px; }
+.trash-head h1 { flex:1; font:600 30px/1.1 var(--display); letter-spacing:-.02em; }
+.trash-head p { color:var(--soft); font-size:13px; }
+.trash-head .notice { flex-wrap:wrap; justify-content:flex-end; margin:10px 0 0; }
+.trash-head .notice span { flex:1 1 100%; }
+.saved-mark { display:inline-block; width:13px; height:13px; margin-right:5px; vertical-align:-2px; color:var(--goldtext); }
+.saved-mark svg { width:13px; height:13px; fill:currentColor; }
 .day { padding:14px 20px 6px; font-size:13px; font-weight:600; color:var(--soft); }
 .empty { padding:56px 40px; text-align:center; color:var(--soft); }
 .empty strong { display:block; margin-bottom:6px; font:600 22px var(--display); color:var(--ink); }
@@ -223,6 +233,8 @@ small { font-size:13px; color:var(--soft); }
   .inbox-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:28px 0 6px; }
   .inbox-head > div:first-child { justify-content:flex-start; padding:0; }
   .inbox-head h1 { font-size:28px; }
+  .trash-head { padding:28px 0 6px; }
+  .trash-head h1 { font-size:28px; }
   .filters button { min-height:38px; }
   .day { padding:14px 0 6px; }
   .row { margin:0 -12px; border:0; border-radius:14px; }

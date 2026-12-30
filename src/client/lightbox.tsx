@@ -4,7 +4,7 @@ import { copyImage, downloadImage, imagesOf, textOf } from './media.ts'
 import type { Key, T } from './i18n.ts'
 import { BackIcon, CopyIcon, DownloadIcon, NextIcon, XIcon } from './icons.tsx'
 
-type Props = { message: Message; start: number; t: T; onClose: () => void; onDelete: () => void }
+type Props = { message: Message; start: number; t: T; onClose: () => void; onDelete?: () => void }
 
 export function Lightbox({ message, start, t, onClose, onDelete }: Props) {
   const images = imagesOf(message)
@@ -55,7 +55,7 @@ export function Lightbox({ message, start, t, onClose, onDelete }: Props) {
     <div class="lightbox-more">
       {images.length > 1 && <button type="button" disabled={busy} onClick={() => run(downloadAll, 'downloading', 'downloaded', 'downloadFailed')}>{t('downloadAll')}</button>}
       <a href={`/api/uploads/${current.attachment_key}`} target="_blank" rel="noreferrer">{t('original')}</a>
-      <button type="button" class="danger" onClick={onDelete}>{t('remove')}</button>
+      {onDelete && <button type="button" class="danger" onClick={onDelete}>{t('remove')}</button>}
     </div>
   </div>
 }

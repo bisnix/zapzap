@@ -3,9 +3,9 @@ import { kindOf, shortUrl, type Message } from './lib.ts'
 import { copyMessage, imagesOf, textOf } from './media.ts'
 import type { T } from './i18n.ts'
 import { useLinkPreview } from './link.ts'
-import { CheckIcon, CopyIcon, EditIcon, ImageIcon, LinkIcon, MoreIcon, NoteIcon, OpenIcon, TrashIcon } from './icons.tsx'
+import { BookmarkIcon, CheckIcon, CopyIcon, EditIcon, ImageIcon, LinkIcon, MoreIcon, NoteIcon, OpenIcon, RestoreIcon, TrashIcon } from './icons.tsx'
 
-type Props = { message: Message; t: T; time: string; onRead: () => void; onDelete: () => void; onEdit: (text: string) => Promise<void>; onImage: (index: number) => void }
+type Props = { message: Message; t: T; time: string; onRead: () => void; onDelete: () => void; onEdit: (text: string) => Promise<void>; onImage: (index: number) => void; onSave: () => void; onRestore: () => void }
 
 function linkify(value: string) {
   return value.split(/(https?:\/\/[^\s]+)/g).map((part, index) => /^https?:\/\//.test(part)
@@ -28,7 +28,7 @@ function LinkTile({ src }: { src?: string | null }) {
   </span>
 }
 
-export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage }: Props) {
+export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage, onSave, onRestore }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [menu, setMenu] = useState(false)
   const actions = useRef<HTMLDivElement>(null)
@@ -50,7 +50,9 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
   const kind = kindOf(message)
   const images = imagesOf(message)
   const text = textOf(message)
-  const unread = !message.read_at
+  const trashed = Boolean(message.trashed_at)
+  const saved = Boolean(message.saved_at)
+  const unread = !trashed && !message.read_at
   const url = kind === 'link' ? message.url || message.text_content?.trim() || '' : ''
   const imageLabel = images.length === 1 ? t('oneImage') : t('nImages', { n: images.length })
   // A note or a sent tab's title stays as written. A bare address shows the page's own title instead.
@@ -76,7 +78,7 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
     if (event.key === 'Escape') setDraft(null)
     else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void save() }
   }
-  function touchStart(event: TouchEvent) { if (editing) return; start.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, swiping: false } }
+  function touchStart(event: TouchEvent) { if (editing || trashed) return; start.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, swiping: false } }
   function touchMove(event: TouchEvent) {
     const from = start.current
     if (!from) return
@@ -108,7 +110,7 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
           {failed && <p class="error" role="alert">{t('editFailed')}</p>}
           <div><button type="button" class="action tap" onClick={() => setDraft(null)}>{t('cancel')}</button><button class="primary tap" disabled={!canSave}>{t('save')}</button></div>
         </form>}
-        <div class="row-sub">{details}</div>
+        <div class="row-sub">{saved && <span class="saved-mark" role="img" aria-label={t('saved')}><BookmarkIcon /></span>}{details}</div>
         {images.length > 0 && <div class="row-images">{images.map((image, index) => <button type="button" class="tap" key={image.attachment_key} aria-label={`${t('openImages')} ${index + 1}`} onClick={() => onImage(index)}>
           <img loading="lazy" src={`/api/uploads/${image.thumbnail_key || image.attachment_key}`} alt={t('imageN', { n: index + 1 })} />
         </button>)}</div>}
@@ -116,9 +118,12 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
       <div class="row-actions" ref={actions}>
         <div class="row-more" onClick={() => setMenu(false)}>
           {url && <a class="action tap open-action" href={url} target="_blank" rel="noreferrer"><OpenIcon />{t('open')}</a>}
-          {unread && <button type="button" class="action tap" onClick={onRead}><CheckIcon />{t('markRead')}</button>}
-          <button type="button" class="action tap" onClick={edit}><EditIcon />{t('edit')}</button>
-          <button type="button" class="action danger tap" onClick={onDelete}><TrashIcon />{t('remove')}</button>
+          {trashed ? <button type="button" class="action tap" onClick={onRestore}><RestoreIcon />{t('restore')}</button> : <>
+            {unread && <button type="button" class="action tap" onClick={onRead}><CheckIcon />{t('markRead')}</button>}
+            <button type="button" class="action tap" onClick={onSave}><BookmarkIcon />{t(saved ? 'unsave' : 'saveCard')}</button>
+            <button type="button" class="action tap" onClick={edit}><EditIcon />{t('edit')}</button>
+            <button type="button" class="action danger tap" onClick={onDelete}><TrashIcon />{t('remove')}</button>
+          </>}
         </div>
         <button type="button" class={`copy tap${copied ? ' copied' : ''}`} aria-label={t('copy')} title={t('copy')} onClick={copy}>{copied ? <CheckIcon /> : <CopyIcon />}<span aria-live="polite">{t(copied ? 'copied' : 'copy')}</span></button>
         <button type="button" class="more-button tap" aria-label={t('moreActions')} aria-expanded={menu} onClick={() => setMenu(value => !value)}><MoreIcon /></button>
