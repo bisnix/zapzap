@@ -86,10 +86,17 @@ small { font-size:13px; color:var(--soft); }
 .copy { grid-column:3; grid-row:1; display:grid; place-items:center; width:48px; height:48px; border-radius:24px; color:var(--soft); }
 .copy span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .copy.copied { color:var(--ok); }
-.row-more { grid-column:2 / -1; grid-row:2; display:none; gap:8px; margin-top:10px; }
+.row-more { grid-column:2 / -1; grid-row:2; display:none; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .expanded .row-more { display:flex; }
 .action { flex:1 0 auto; display:flex; align-items:center; justify-content:center; gap:7px; min-height:44px; padding:0 10px; border:1px solid var(--line); border-radius:12px; background:var(--surface); font-size:13px; font-weight:600; text-decoration:none; white-space:nowrap; }
 .action svg { width:16px; height:16px; }
+
+.editing .row-main { cursor:auto; }
+.editing .row-actions, .editing .row-more, .editing .copy { display:none; }
+.editor { display:flex; flex-direction:column; gap:8px; margin-bottom:6px; }
+.editor textarea { width:100%; min-height:88px; padding:10px 12px; border:1px solid var(--line2); border-radius:12px; background:var(--field); font-size:16px; line-height:1.5; resize:vertical; }
+.editor > div { display:flex; justify-content:flex-end; gap:8px; }
+.editor .action, .editor .primary { flex:none; min-width:88px; height:40px; min-height:40px; }
 
 /* Composer */
 .compose-bar { position:fixed; z-index:6; left:0; right:0; bottom:0; padding:10px 14px calc(14px + env(safe-area-inset-bottom)); background:var(--paper); border-top:1px solid var(--line); }
@@ -207,6 +214,8 @@ small { font-size:13px; color:var(--soft); }
   .row-body { display:flex; gap:14px; padding:12px; background:transparent; }
   .row:hover, .row:focus-within { background:var(--hover); }
   .row-main { flex:1; }
+  .editing .row-actions { display:none; }
+  .editing .row-main { flex:1; }
   .row-actions { display:flex; align-items:flex-start; gap:6px; }
   .row-more { display:flex; margin:0; visibility:hidden; }
   .row:hover .row-more, .row:focus-within .row-more, .row.expanded .row-more { visibility:visible; }

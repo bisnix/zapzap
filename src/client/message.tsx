@@ -2,20 +2,30 @@ import { useRef, useState } from 'preact/hooks'
 import { kindOf, type Message } from './lib.ts'
 import { copyMessage, imagesOf, textOf } from './media.ts'
 import type { T } from './i18n.ts'
-import { CheckIcon, CopyIcon, ImageIcon, LinkIcon, NoteIcon, OpenIcon, TrashIcon } from './icons.tsx'
+import { CheckIcon, CopyIcon, EditIcon, ImageIcon, LinkIcon, NoteIcon, OpenIcon, TrashIcon } from './icons.tsx'
 
-type Props = { message: Message; t: T; time: string; onRead: () => void; onDelete: () => void; onImage: (index: number) => void }
+type Props = { message: Message; t: T; time: string; onRead: () => void; onDelete: () => void; onEdit: (text: string) => Promise<void>; onImage: (index: number) => void }
 
 function linkify(value: string) {
   return value.split(/(https?:\/\/[^\s]+)/g).map((part, index) => /^https?:\/\//.test(part)
     ? <a key={index} href={part} target="_blank" rel="noreferrer">{part}</a> : part)
 }
+// Focus once, when the editor appears, with the caret after the existing text.
+function focusEnd(area: HTMLTextAreaElement | null) {
+  if (!area || area.dataset.focused) return
+  area.dataset.focused = 'yes'
+  area.focus(); area.setSelectionRange(area.value.length, area.value.length)
+}
 const host = (value: string) => { try { return new URL(value).hostname.replace(/^www\./, '') } catch { return '' } }
 
-export function MessageRow({ message, t, time, onRead, onDelete, onImage }: Props) {
+export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [copied, setCopied] = useState(false)
   const [offset, setOffset] = useState(0)
+  const [draft, setDraft] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const editing = draft !== null
   const start = useRef<{ x: number; y: number; swiping: boolean } | null>(null)
   const kind = kindOf(message)
   const images = imagesOf(message)
@@ -30,7 +40,19 @@ export function MessageRow({ message, t, time, onRead, onDelete, onImage }: Prop
   async function copy() {
     try { await copyMessage(message); setCopied(true); window.setTimeout(() => setCopied(false), 1600) } catch { /* clipboard refused */ }
   }
-  function touchStart(event: TouchEvent) { start.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, swiping: false } }
+  // An image or a link still has something to show without text; a note does not.
+  const canSave = !saving && Boolean(draft?.trim() || message.type === 'image' || message.url)
+  function edit() { setDraft(message.text_content || ''); setFailed(false) }
+  async function save() {
+    if (!canSave || draft === null) return
+    setSaving(true); setFailed(false)
+    try { await onEdit(draft); setDraft(null) } catch { setFailed(true) } finally { setSaving(false) }
+  }
+  function editorKey(event: KeyboardEvent) {
+    if (event.key === 'Escape') setDraft(null)
+    else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void save() }
+  }
+  function touchStart(event: TouchEvent) { if (editing) return; start.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, swiping: false } }
   function touchMove(event: TouchEvent) {
     const from = start.current
     if (!from) return
@@ -47,16 +69,20 @@ export function MessageRow({ message, t, time, onRead, onDelete, onImage }: Prop
     setOffset(0); start.current = null
   }
   function toggle(event: Event) {
-    if ((event.target as HTMLElement).closest('a,button') || window.getSelection()?.toString()) return
+    if (editing || (event.target as HTMLElement).closest('a,button') || window.getSelection()?.toString()) return
     setExpanded(value => !value)
   }
 
-  return <article class={`row${unread ? ' unread' : ''}${expanded ? ' expanded' : ''}`} onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}>
+  return <article class={`row${unread ? ' unread' : ''}${expanded ? ' expanded' : ''}${editing ? ' editing' : ''}`} onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}>
     {offset !== 0 && <div class={`swipe ${offset < 0 ? 'swipe-delete' : 'swipe-read'}`}>{offset < 0 ? <><TrashIcon />{t('remove')}</> : <><CheckIcon />{t('markRead')}</>}</div>}
     <div class="row-body" style={offset ? { transform: `translateX(${offset}px)` } : undefined}>
       <span class="tile">{kind === 'link' ? <LinkIcon /> : kind === 'image' ? <ImageIcon /> : <NoteIcon />}</span>
       <div class="row-main" tabIndex={0} aria-expanded={expanded} onClick={toggle} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setExpanded(value => !value) } }}>
-        <div class="row-title">{linkify(title)}</div>
+        {draft === null ? <div class="row-title">{linkify(title)}</div> : <form class="editor" onSubmit={event => { event.preventDefault(); void save() }}>
+          <textarea ref={focusEnd} aria-label={t('messageLabel')} placeholder={t('addNote')} value={draft} rows={3} maxLength={10000} onInput={event => setDraft(event.currentTarget.value)} onKeyDown={editorKey} />
+          {failed && <p class="error" role="alert">{t('editFailed')}</p>}
+          <div><button type="button" class="action tap" onClick={() => setDraft(null)}>{t('cancel')}</button><button class="primary tap" disabled={!canSave}>{t('save')}</button></div>
+        </form>}
         <div class="row-sub">{details}</div>
         {images.length > 0 && <div class="row-images">{images.map((image, index) => <button type="button" class="tap" key={image.attachment_key} aria-label={`${t('openImages')} ${index + 1}`} onClick={() => onImage(index)}>
           <img loading="lazy" src={`/api/uploads/${image.thumbnail_key || image.attachment_key}`} alt={t('imageN', { n: index + 1 })} />
@@ -66,6 +92,7 @@ export function MessageRow({ message, t, time, onRead, onDelete, onImage }: Prop
         <div class="row-more">
           {url && <a class="action tap open-action" href={url} target="_blank" rel="noreferrer"><OpenIcon />{t('open')}</a>}
           {unread && <button type="button" class="action tap" onClick={onRead}><CheckIcon />{t('markRead')}</button>}
+          <button type="button" class="action tap" onClick={edit}><EditIcon />{t('edit')}</button>
           <button type="button" class="action danger tap" onClick={onDelete}><TrashIcon />{t('remove')}</button>
         </div>
         <button type="button" class={`copy tap${copied ? ' copied' : ''}`} aria-label={t('copy')} title={t('copy')} onClick={copy}>{copied ? <CheckIcon /> : <CopyIcon />}<span aria-live="polite">{t(copied ? 'copied' : 'copy')}</span></button>

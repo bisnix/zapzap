@@ -129,6 +129,11 @@ function App() {
     try { await api(`/api/messages/${id}/read`, { method: 'PATCH' }); await refresh() } catch { say({ key: 'actionFailed' }) }
   }
 
+  async function edit(id: string, text: string) {
+    await api(`/api/messages/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })
+    await refresh()
+  }
+
   if (loading) return <div class="loading">{t('loading')}</div>
   if (!user) return <Login t={t} />
 
@@ -174,7 +179,7 @@ function App() {
         <h2 class="day">{groupName(group.key)}</h2>
         {group.rows.map(message => <MessageRow key={message.id} message={message} t={t}
           time={group.key === 'today' || group.key === 'yesterday' ? time(message.created_at) : dateTime(message.created_at)}
-          onRead={() => markRead(message.id)} onDelete={() => remove(message.id)} onImage={index => setViewer({ id: message.id, index })} />)}
+          onRead={() => markRead(message.id)} onDelete={() => remove(message.id)} onEdit={text => edit(message.id, text)} onImage={index => setViewer({ id: message.id, index })} />)}
       </section>)}
       {!visible.length && <div class="empty">
         <strong>{t(search || filter !== 'all' ? 'nothing' : 'emptyTitle')}</strong>

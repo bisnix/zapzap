@@ -262,6 +262,20 @@ app.post('/api/messages', async (c) => {
   return c.json({ id: messageId }, 201)
 })
 
+app.patch('/api/messages/:id', async (c) => {
+  const body = await c.req.json<{ text?: unknown }>().catch(() => null)
+  if (typeof body?.text !== 'string') return c.json({ error: 'invalid_text' }, 400)
+  const text = body.text.trim()
+  if (text.length > MAX_TEXT_LENGTH) return c.json({ error: 'text_too_long' }, 413)
+  const message = await c.env.DB.prepare(`SELECT type, url FROM messages WHERE id = ? AND user_id = ? AND deleted_at IS NULL`).bind(c.req.param('id'), c.var.user.id).first<{ type: string; url: string | null }>()
+  if (!message) return c.json({ error: 'not_found' }, 404)
+  // An image or a link still has something to show without text; a note does not.
+  if (!text && message.type !== 'image' && !message.url) return c.json({ error: 'text_required' }, 400)
+  const url = message.type === 'link' && /^https?:\/\/\S+$/.test(text) && text.length <= MAX_URL_LENGTH ? text : message.url
+  await c.env.DB.prepare(`UPDATE messages SET text_content = ?, url = ? WHERE id = ? AND user_id = ?`).bind(text || null, url, c.req.param('id'), c.var.user.id).run()
+  return c.json({ ok: true })
+})
+
 app.patch('/api/messages/:id/read', async (c) => {
   const device = c.var.device
   await c.env.DB.prepare(`UPDATE messages SET read_at = ? WHERE id = ? AND user_id = ?`).bind(now(), c.req.param('id'), c.var.user.id).run()
