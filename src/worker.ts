@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { sendPushNotification } from '@mmmike/web-push/send'
 import { fetchPreview, fetchPreviewImage } from './preview.ts'
+import { backfillTitles, fillTitle, linkOf } from './titles.ts'
 
 type Env = {
   Bindings: {
@@ -42,6 +43,12 @@ app.use('*', async (c, next) => {
   if ((c.req.path.startsWith('/api/') && !c.req.path.startsWith('/api/preview/')) || c.req.path.startsWith('/auth/')) c.header('Cache-Control', 'no-store')
 })
 
+/** Work that must not delay the response. Outside a real request (some tests) there is no context: skip it. */
+function later(c: { executionCtx: { waitUntil(work: Promise<unknown>): void } }, work: () => Promise<unknown>) {
+  let context
+  try { context = c.executionCtx } catch { return }
+  context.waitUntil(work().catch(() => {}))
+}
 function now() { return new Date().toISOString() }
 function cookieValue(request: Request, name: string) {
   return request.headers.get('Cookie')?.split(';').map(v => v.trim()).find(v => v.startsWith(`${name}=`))?.slice(name.length + 1)
@@ -170,6 +177,7 @@ app.post('/share-target/', async (c) => {
   const targetIds = targets.results as unknown as Array<{ id: string }>
   if (targetIds.length) await c.env.DB.batch(targetIds.map(target => c.env.DB.prepare(`INSERT INTO message_recipients (message_id, device_id) VALUES (?, ?)`).bind(messageId, target.id)))
   c.executionCtx.waitUntil(notifyUser(c.env, user.id, { id: messageId, type, text, url }))
+  later(c, () => fillTitle(c.env.DB, messageId))
   return Response.redirect(`${c.env.APP_ORIGIN || new URL(c.req.url).origin}/?shared=1`, 303)
 })
 
@@ -218,7 +226,6 @@ app.delete('/api/push/subscribe', async (c) => {
 app.get('/api/messages', async (c) => {
   const limit = Math.min(Number(c.req.query('limit') || 50), 100)
   const query = (c.req.query('q') || '').trim()
-  const search = `%${query}%`
   // Cursor for older pages: the last card of the page before. The id breaks ties between equal times.
   const before = c.req.query('before') || ''
   const beforeId = c.req.query('beforeId') || ''
@@ -229,15 +236,16 @@ app.get('/api/messages', async (c) => {
     // Saved cards have been sorted out of the inbox. A search still finds them.
     : query ? 'm.deleted_at IS NULL' : 'm.deleted_at IS NULL AND m.saved_at IS NULL'
   const rows = await c.env.DB.prepare(
-    `SELECT m.id, m.type, m.text_content, m.url, m.attachment_key, m.thumbnail_key, m.created_at, m.sender_device_id, m.saved_at, m.trashed_at,
+    `SELECT m.id, m.type, m.text_content, m.url, m.attachment_key, m.thumbnail_key, m.created_at, m.sender_device_id, m.saved_at, m.trashed_at, m.page_title,
             COALESCE(mr.read_at, m.read_at) AS read_at, d.name AS sender_name
      FROM messages m LEFT JOIN message_recipients mr ON mr.message_id = m.id
        AND mr.device_id = ? LEFT JOIN devices d ON d.id = m.sender_device_id
      WHERE m.user_id = ? AND ${only}
-       AND (? = '' OR m.text_content LIKE ? OR m.url LIKE ?)
+       -- instr, not LIKE: % and _ are ordinary characters, and D1 refuses LIKE patterns over 50 bytes.
+       AND (? = '' OR instr(lower(m.text_content), lower(?)) > 0 OR instr(lower(m.url), lower(?)) > 0 OR instr(lower(m.page_title), lower(?)) > 0)
        AND (? = '' OR ${sort} < ? OR (${sort} = ? AND m.id < ?))
      ORDER BY ${sort} DESC, m.id DESC LIMIT ?`
-  ).bind(c.var.device?.id || 'web', c.var.user.id, query, search, search, before, before, before, beforeId, limit + 1).all()
+  ).bind(c.var.device?.id || 'web', c.var.user.id, query, query, query, query, before, before, before, beforeId, limit + 1).all()
   const messages = (rows.results as unknown as Array<{ id: string }>).slice(0, limit)
   let attachments: Array<Record<string, unknown>> = []
   if (messages.length) {
@@ -251,6 +259,7 @@ app.get('/api/messages', async (c) => {
     list.push({ attachment_key: attachment.attachment_key, thumbnail_key: attachment.thumbnail_key, content_type: attachment.content_type })
     grouped.set(String(attachment.message_id), list)
   }
+  if (!before) later(c, () => backfillTitles(c.env.DB, c.var.user.id))
   return c.json({ messages: messages.map(message => ({ ...message, attachments: grouped.get(message.id) || [] })), more: rows.results.length > limit })
 })
 
@@ -276,6 +285,7 @@ app.post('/api/messages', async (c) => {
     await c.env.DB.batch(statements)
   }
   c.executionCtx.waitUntil(notifyUser(c.env, c.var.user.id, { id: messageId, type, text: body.text, url: body.url }))
+  later(c, () => fillTitle(c.env.DB, messageId))
   return c.json({ id: messageId }, 201)
 })
 
@@ -284,12 +294,17 @@ app.patch('/api/messages/:id', async (c) => {
   if (typeof body?.text !== 'string') return c.json({ error: 'invalid_text' }, 400)
   const text = body.text.trim()
   if (text.length > MAX_TEXT_LENGTH) return c.json({ error: 'text_too_long' }, 413)
-  const message = await c.env.DB.prepare(`SELECT type, url FROM messages WHERE id = ? AND user_id = ? AND deleted_at IS NULL`).bind(c.req.param('id'), c.var.user.id).first<{ type: string; url: string | null }>()
+  const message = await c.env.DB.prepare(`SELECT type, url, text_content FROM messages WHERE id = ? AND user_id = ? AND deleted_at IS NULL`).bind(c.req.param('id'), c.var.user.id).first<{ type: string; url: string | null; text_content: string | null }>()
   if (!message) return c.json({ error: 'not_found' }, 404)
   // An image or a link still has something to show without text; a note does not.
   if (!text && message.type !== 'image' && !message.url) return c.json({ error: 'text_required' }, 400)
   const url = message.type === 'link' && /^https?:\/\/\S+$/.test(text) && text.length <= MAX_URL_LENGTH ? text : message.url
   await c.env.DB.prepare(`UPDATE messages SET text_content = ?, url = ? WHERE id = ? AND user_id = ?`).bind(text || null, url, c.req.param('id'), c.var.user.id).run()
+  if (linkOf({ type: message.type, url, text_content: text }) !== linkOf(message)) {
+    // A new address must not keep the old page's title.
+    await c.env.DB.prepare(`UPDATE messages SET page_title = NULL WHERE id = ? AND user_id = ?`).bind(c.req.param('id'), c.var.user.id).run()
+    later(c, () => fillTitle(c.env.DB, c.req.param('id')))
+  }
   return c.json({ ok: true })
 })
 

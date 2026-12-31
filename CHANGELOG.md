@@ -2,6 +2,14 @@
 
 Perubahan Zapzap dari sudut pandang pemakai. Versi terbaru di atas. Selama masih MVP, nomor versinya `0.x`.
 
+## 0.8.0 — 2026-12-31
+
+### Diperbaiki
+- Pencarian menemukan judul halaman di kartu link, di inbox, Tersimpan, dan Sampah. Judul link lama terisi sedikit demi sedikit selama aplikasi dibuka.
+- Karakter `%` dan `_` dicari apa adanya, dan kalimat panjang bisa dicari.
+
+Untuk yang self-host: jalankan `npm run db:remote` sebelum deploy, karena versi ini menambah kolom database.
+
 ## 0.7.0 — 2026-12-31
 
 ### Diubah

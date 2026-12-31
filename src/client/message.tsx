@@ -80,6 +80,8 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
   const bare = Boolean(url) && !note
   const row = useRef<HTMLElement>(null)
   const preview = useLinkPreview(url, row)
+  // The stored title is there at once; the preview covers cards not looked up yet.
+  const pageTitle = message.page_title || preview?.title
   const title = note || text || t('image')
   const details = [url && host(url), images.length && imageLabel, time, message.sender_name || t('webApp')].filter(Boolean).join(' · ')
 
@@ -125,7 +127,7 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
     <div class="row-body" style={offset ? { transform: `translateX(${offset}px)` } : undefined}>
       {kind === 'link' && url ? <LinkTile key={preview?.image || url} src={preview?.image} /> : <span class="tile">{kind === 'link' ? <LinkIcon /> : kind === 'image' ? <ImageIcon /> : <NoteIcon />}</span>}
       <div class="row-main" tabIndex={0} aria-expanded={expanded} onClick={toggle} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setExpanded(value => !value) } }}>
-        {draft === null ? bare ? <div class="row-title"><a class={preview?.title ? 'page-title' : 'short-url'} href={url} target="_blank" rel="noreferrer">{preview?.title || shortUrl(url)}</a></div>
+        {draft === null ? bare ? <div class="row-title"><a class={pageTitle ? 'page-title' : 'short-url'} href={url} target="_blank" rel="noreferrer">{pageTitle || shortUrl(url)}</a></div>
           : <div class="row-title">{linkify(title)}</div> : <form class="editor" onSubmit={event => { event.preventDefault(); void save() }}>
           <textarea ref={focusEnd} aria-label={t('messageLabel')} placeholder={t('addNote')} value={draft} rows={3} maxLength={10000} onInput={event => setDraft(event.currentTarget.value)} onKeyDown={editorKey} />
           {failed && <p class="error" role="alert">{t('editFailed')}</p>}

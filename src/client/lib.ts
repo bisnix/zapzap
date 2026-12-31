@@ -1,5 +1,5 @@
 export type Attachment = { attachment_key: string; thumbnail_key?: string; content_type?: string }
-export type Message = { id: string; type: string; text_content?: string; url?: string; attachment_key?: string; thumbnail_key?: string; attachments?: Attachment[]; created_at: string; read_at?: string; sender_name?: string; saved_at?: string | null; trashed_at?: string | null }
+export type Message = { id: string; type: string; text_content?: string; url?: string; attachment_key?: string; thumbnail_key?: string; attachments?: Attachment[]; created_at: string; read_at?: string; sender_name?: string; saved_at?: string | null; trashed_at?: string | null; page_title?: string | null }
 export type Device = { id: string; name: string; type: string; last_seen_at?: string; created_at: string }
 export type Kind = 'text' | 'link' | 'image'
 
