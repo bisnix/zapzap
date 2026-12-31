@@ -4,9 +4,9 @@ import { api, pushSubscription, setNotifications } from './media.ts'
 import { dictionaries, type Key, type Lang, type T } from './i18n.ts'
 import { BackIcon, HomeIcon, LaptopIcon, LogOutIcon, PhoneIcon, PlusIcon, TrashIcon, XIcon } from './icons.tsx'
 
-type Props = { t: T; wide: boolean; lang: Lang; onLang: (lang: Lang) => void; email: string; format: (value: string) => string; onClose: () => void; onTrash: () => void }
+type Props = { t: T; wide: boolean; lang: Lang; onLang: (lang: Lang) => void; email: string; autoSave: boolean; onAutoSave: (on: boolean) => void; format: (value: string) => string; onClose: () => void; onTrash: () => void }
 
-export function Settings({ t, wide, lang, onLang, email, format, onClose, onTrash }: Props) {
+export function Settings({ t, wide, lang, onLang, email, autoSave, onAutoSave, format, onClose, onTrash }: Props) {
   const [devices, setDevices] = useState<Device[] | null>(null)
   const [code, setCode] = useState('')
   const [notify, setNotify] = useState(false)
@@ -56,6 +56,10 @@ export function Settings({ t, wide, lang, onLang, email, format, onClose, onTras
       <section class="inline">
         <div><h3>{t('notifications')}</h3><small>{t(notify ? 'notifOn' : 'notifOff')}</small></div>
         <button type="button" class="switch" role="switch" aria-checked={notify} aria-label={t('notifications')} disabled={busy} onClick={toggle}><span><i /></span></button>
+      </section>
+      <section class="inline">
+        <div><h3>{t('autoSave')}</h3><small>{t('autoSaveHint')}</small></div>
+        <button type="button" class="switch" role="switch" aria-checked={autoSave} aria-label={t('autoSave')} onClick={() => onAutoSave(!autoSave)}><span><i /></span></button>
       </section>
       <section>
         <div class="inline"><h3>{t('devices')}</h3><button type="button" class="text-button gold tap" onClick={pair}><PlusIcon />{t('pairNew')}</button></div>

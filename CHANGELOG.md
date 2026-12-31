@@ -2,6 +2,15 @@
 
 Perubahan Zapzap dari sudut pandang pemakai. Versi terbaru di atas. Selama masih MVP, nomor versinya `0.x`.
 
+## 0.11.0 — 2026-12-31
+
+### Berubah
+- Kartu yang diberi tag sekarang otomatis masuk **Saved** setelah panel tag ditutup, juga untuk banyak kartu sekaligus. Ada Undo, yang mengembalikan kartu ke inbox dan melepas tag yang baru ditambahkan. Bisa dimatikan di Settings, berlaku per perangkat.
+- Tombol Saved di deretan filter jadi ikon di semua ukuran layar, dan diberi jarak dari filter jenis bersama ikon tag.
+
+### Diperbaiki
+- Di HP, tulisan di tombol filter tidak lagi mepet ke satu sisi.
+
 ## 0.10.0 — 2026-12-31
 
 ### Baru

@@ -8,6 +8,22 @@ export const MAX_FILES = 10
 export const MAX_FILE_BYTES = 20 * 1024 * 1024
 export const MAX_TOTAL_BYTES = 50 * 1024 * 1024
 
+/** Cards that gained a tag between two looks at them and can still move to Saved, with the ids of the new tags. */
+export function newlyTagged(before: Message[], after: Message[]) {
+  return after.flatMap(card => {
+    if (card.saved_at || card.trashed_at) return []
+    const had = new Set(before.find(other => other.id === card.id)?.tags?.map(tag => tag.id))
+    const tags = (card.tags ?? []).filter(tag => !had.has(tag.id)).map(tag => tag.id)
+    return tags.length ? [{ id: card.id, tags }] : []
+  })
+}
+
+// Kept on this device, like the language. On unless switched off.
+const AUTO_SAVE = 'zapzap-tag-autosave'
+type Store = Pick<Storage, 'getItem' | 'setItem'>
+export const storedAutoSave = (store?: Store) => { try { return (store ?? localStorage).getItem(AUTO_SAVE) !== 'off' } catch { return true } }
+export const saveAutoSave = (on: boolean, store?: Store) => { try { (store ?? localStorage).setItem(AUTO_SAVE, on ? 'on' : 'off') } catch { /* private mode */ } }
+
 export const isUrl = (value: string) => /^https?:\/\/\S+$/.test(value.trim())
 
 /** For display only: copy, open and edit keep the full address. */

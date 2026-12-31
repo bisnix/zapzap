@@ -61,6 +61,8 @@ small { font-size:13px; color:var(--soft); }
 .inbox-head span { color:var(--goldtext); font-size:13px; font-weight:600; }
 .filters { display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; }
 .filters button { min-height:44px; padding:0 14px; border:1px solid var(--line2); border-radius:22px; color:var(--soft); font-size:13px; font-weight:600; white-space:nowrap; }
+/* The two icons are places rather than kinds: set apart from the filters. */
+.filters button.apart { margin-left:10px; }
 .filters button svg { display:block; width:17px; height:17px; }
 @media (max-width:759px) { .filters { gap:6px; } .filters button { min-width:44px; padding:0 12px; } }
 .filters button[aria-pressed="true"] { background:var(--ink); border-color:var(--ink); color:var(--onink); }
@@ -153,7 +155,10 @@ button.row-tag::after { content:''; position:absolute; inset:-9px -4px; }
 .tag-picker li button:hover, .tag-picker li button:focus-visible { background:var(--tile); }
 .tag-picker i { display:grid; place-items:center; flex:none; width:24px; height:24px; font-style:normal; color:var(--goldtext); }
 .tag-picker p { padding:12px; color:var(--soft); font-size:14px; }
-@media (max-width:759px) { .filters button { padding:0 10px; } .filters { gap:5px; } }
+/* A pill never gets narrower than its word; spare room is shared out, so the word stays centred. */
+@media (max-width:759px) { .filters { gap:4px; } .filters button { flex:1 0 auto; padding:0 3px; } .filters button.icon-only { flex:0 0 44px; padding:0; } .filters button.apart { margin-left:8px; } }
+.filters button.icon-only { display:grid; place-items:center; }
+@media (max-width:379px) { .filters button.icon-only { flex-basis:40px; min-width:40px; } }
 @media (max-width:359px) { .select-bar button { min-width:36px; padding:0 4px; } }
 
 /* Selecting several cards */

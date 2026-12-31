@@ -1,7 +1,7 @@
 import { render } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import './styles.css'
-import { between, createDeleter, dayKey, joinedText, kindOf, loadPages, type Kind, type Message, type Tag } from './lib.ts'
+import { between, createDeleter, dayKey, joinedText, kindOf, loadPages, newlyTagged, saveAutoSave, storedAutoSave, type Kind, type Message, type Tag } from './lib.ts'
 import { api, writeText } from './media.ts'
 import { saveLang, storedLang, translator, type Key, type Lang, type T } from './i18n.ts'
 import { Compose } from './compose.tsx'
@@ -80,6 +80,9 @@ function App() {
   const [tags, setTags] = useState<TagCount[] | null>(null)
   // The cards being tagged, as a copy: one may leave the list while the panel is open.
   const [tagging, setTagging] = useState<Message[] | null>(null)
+  const [autoSave, setAutoSave] = useState(storedAutoSave)
+  // The tagged cards as they were and as they are now, and the tag requests still on the way.
+  const session = useRef({ before: [] as Message[], after: [] as Message[], work: Promise.resolve() })
   const openTag = folder && folder !== 'list' ? folder : null
   const [loaded, setLoaded] = useState<View>('inbox')
   const [settings, setSettings] = useState(false)
@@ -163,7 +166,7 @@ function App() {
   useBackClose(Boolean(tagging || settings || viewer || trash || selecting || folder), () => {
     const now = layers.current
     const depth = [now.tagging, now.selecting, now.viewer, now.settings, now.trash].filter(Boolean).length + (now.folder ? now.folder === 'list' ? 1 : 2 : 0)
-    if (now.tagging) setTagging(null)
+    if (now.tagging) closer.current()
     else if (now.selecting) setSelected(null)
     else if (now.viewer) setViewer(null)
     else if (now.settings) setSettings(false)
@@ -317,9 +320,14 @@ function App() {
 
   function startTagging(cards: Message[]) {
     setTagging(cards)
+    session.current = { before: cards, after: cards, work: Promise.resolve() }
     loadTags().catch(() => say({ key: 'actionFailed' }))
   }
-  async function toggleTag(name: string, id: string | null, add: boolean) {
+  function toggleTag(name: string, id: string | null, add: boolean) {
+    return session.current.work = session.current.work.then(() => applyTag(name, id, add))
+  }
+  async function applyTag(name: string, id: string | null, add: boolean) {
+    const now = session.current
     const ids = tagging!.map(card => card.id)
     try {
       const result = await api<{ done: string[]; added: Tag[] }>('/api/messages/tags', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, add: add ? [name] : [], remove: add || !id ? [] : [id] }) })
@@ -328,6 +336,7 @@ function App() {
         const others = (card.tags ?? []).filter(tag => tag.id !== (add ? result.added[0]?.id : id))
         return { ...card, tags: add ? [...others, ...result.added].sort((a, b) => a.name.localeCompare(b.name)) : others }
       }
+      now.after = now.after.map(change)
       latest.current++
       setMessages(value => value.map(change))
       setTagging(value => value && value.map(change))
@@ -335,13 +344,45 @@ function App() {
       if (result.done.length < ids.length) say({ key: 'actionFailed' })
     } catch { say({ key: 'actionFailed' }) }
   }
-  function closeTagging() {
+  async function closeTagging() {
     const id = tagging?.[0]?.id ?? ''
+    const now = session.current
+    const wasSelecting = layers.current.selecting
     setTagging(null)
+    // A tick made just before closing is still on its way.
+    await now.work
+    const moved = autoSave ? await moveTagged(newlyTagged(now.before, now.after)) : false
     void refresh()
-    // Back to the card it was opened from.
-    if (!selecting) requestAnimationFrame(() => focusRow(rowIndex(id)))
+    if (moved && wasSelecting) setSelected(null)
+    // Back to the card it was opened from, or the one that took its place.
+    if (!wasSelecting || moved) { const index = rowIndex(id); requestAnimationFrame(() => focusRow(index)) }
   }
+  async function moveTagged(cards: ReturnType<typeof newlyTagged>) {
+    if (!cards.length) return false
+    try {
+      const done = await send('save', cards.map(card => card.id))
+      const stamp = new Date().toISOString()
+      latest.current++
+      setMessages(value => value.map(message => done.includes(message.id) ? { ...message, saved_at: stamp } : message))
+      const moved = cards.filter(card => done.includes(card.id))
+      if (moved.length < cards.length) say({ key: 'actionFailed' })
+      else say({ key: moved.length > 1 ? 'savedN' : 'movedToSaved', n: moved.length, undo: () => void unmoveTagged(moved) })
+      return true
+    } catch { say({ key: 'actionFailed' }); return false }
+  }
+  // Undo puts the cards back in the inbox and takes off the tags just added.
+  async function unmoveTagged(cards: ReturnType<typeof newlyTagged>) {
+    try {
+      await send('unsave', cards.map(card => card.id))
+      for (const tag of new Set(cards.flatMap(card => card.tags))) {
+        const ids = cards.filter(card => card.tags.includes(tag)).map(card => card.id)
+        for (let at = 0; at < ids.length; at += 500) await api('/api/messages/tags', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: ids.slice(at, at + 500), add: [], remove: [tag] }) })
+      }
+    } catch { say({ key: 'actionFailed' }) }
+    await refresh()
+  }
+  const closer = useRef(() => {})
+  closer.current = () => void closeTagging()
   async function renameTag(tag: Tag, name: string) {
     try {
       await api(`/api/tags/${tag.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) })
@@ -420,8 +461,8 @@ function App() {
       : folder ? <TagList t={t} tags={tags} search={search} onOpen={showFolder} onBack={() => showFolder(null)} />
       : <div class="inbox-head">
         <div><h1>Inbox</h1>{view === 'inbox' && <span>{unread ? t('unread', { n: unread }) : t('allRead')}</span>}</div>
-        <div class="filters">{FILTERS.map(([value, name]) => <button type="button" class="tap" key={value} aria-pressed={filter === value} aria-label={t(name)} title={t(name)} onClick={() => choose(value)}>{value === 'saved' && !wide ? <BookmarkIcon /> : t(name)}</button>)}
-          <button type="button" class="tap" aria-label={t('tags')} title={t('tags')} onClick={() => showFolder('list')}><TagIcon /></button></div>
+        <div class="filters">{FILTERS.map(([value, name]) => <button type="button" key={value} class={value === 'saved' ? 'tap icon-only apart' : 'tap'} aria-pressed={filter === value} aria-label={t(name)} title={t(name)} onClick={() => choose(value)}>{value === 'saved' ? <BookmarkIcon /> : t(name)}</button>)}
+          <button type="button" class="tap icon-only" aria-label={t('tags')} title={t('tags')} onClick={() => showFolder('list')}><TagIcon /></button></div>
       </div>}
       {groups.map(group => <section key={group.key}>
         <h2 class="day">{groupName(group.key)}</h2>
@@ -439,12 +480,12 @@ function App() {
         {emptyHint && t(emptyHint)}
       </div>}
     </main>
-    {settings && <Settings t={t} wide={wide} lang={lang} onLang={setLang} email={user.email} format={dateTime} onClose={() => setSettings(false)} onTrash={openTrash} />}
+    {settings && <Settings t={t} wide={wide} lang={lang} onLang={setLang} email={user.email} autoSave={autoSave} onAutoSave={on => { saveAutoSave(on); setAutoSave(on) }} format={dateTime} onClose={() => setSettings(false)} onTrash={openTrash} />}
     {viewed && viewer && <Lightbox message={viewed} start={viewer.index} t={t} onClose={() => setViewer(null)} onDelete={viewed.trashed_at ? undefined : () => remove(viewed.id)} />}
     {selecting && <SelectBar t={t} count={chosen.length} total={visible.length} trash={trash} busy={busy}
       allSaved={chosen.length > 0 && chosen.every(message => message.saved_at)} unread={chosen.some(message => !message.read_at)} text={Boolean(joinedText(chosen))}
       onTag={() => startTagging(chosen)} onAll={() => setSelected(new Set(order))} onAction={action => void bulk(action, chosen)} onCopy={() => void copyAll(chosen)} onClose={endSelect} />}
-    {tagging && <TagPicker t={t} tags={tags} cards={tagging} onToggle={toggleTag} onClose={closeTagging} />}
+    {tagging && <TagPicker t={t} tags={tags} cards={tagging} onToggle={toggleTag} onClose={() => closer.current()} />}
     {shown && <div class="toast rise" role="status">
       <span>{t(shown.key, { n: shown.n ?? pending.length })}</span>
       {shown.undo && <button type="button" class="tap" onClick={() => { setToast(null); shown.undo!() }}>{t('undo')}</button>}
