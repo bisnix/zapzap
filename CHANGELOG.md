@@ -1,0 +1,63 @@
+# Changelog
+
+Perubahan Zapzap dari sudut pandang pemakai. Versi terbaru di atas. Selama masih MVP, nomor versinya `0.x`.
+
+## 0.6.0 — 2026-12-31
+
+### Baru
+- **Simpan** kartu lewat menu ⋯. Kartu yang disimpan muncul di tab **Tersimpan** di semua perangkat.
+- **Sampah** (dibuka dari Setelan): kartu yang dihapus bertahan 30 hari dan bisa dipulihkan, atau dibuang sekaligus lewat **Kosongkan Sampah**.
+
+### Diubah
+- Menghapus kartu sekarang memindahkannya ke Sampah. Kartu yang dihapus sebelum versi ini tidak muncul di sana.
+- HP, tablet, dan desktop memakai menu yang sama: **Salin** dan **⋯**. Menu di desktop bisa dipakai dengan keyboard.
+
+Untuk yang self-host: jalankan `npm run db:remote` sebelum deploy, karena versi ini menambah kolom database.
+
+## 0.5.0 — 2026-12-31
+
+### Diubah
+- Kartu link menampilkan judul halaman dan nama situs, bukan URL panjang. Catatanmu sendiri tetap dipakai kalau ada.
+
+## 0.4.0 — 2026-12-31
+
+### Baru
+- Gambar kecil (thumbnail) di kartu link.
+- Tombol untuk memuat pesan yang lebih lama.
+- Ekstensi Chrome menampilkan tanda ✓ atau ! setelah mengirim.
+
+### Diubah
+- Di tablet posisi landscape, kartu hanya menampilkan **Salin**; aksi lain ada di menu ⋯.
+
+### Diperbaiki
+- Share dari Android ke Zapzap gagal.
+- Share beberapa foto sekaligus sekarang menyimpan semuanya.
+- Pesan gagal kirim tetap terlihat saat lembar tulis ditutup.
+- Beberapa hapus berturut-turut semuanya bisa diurungkan.
+- Teks yang dibagikan dari aplikasi lain tidak terkirim dua kali setelah halaman dimuat ulang.
+- Tombol Back menutup penampil gambar dan Setelan, bukan keluar dari aplikasi.
+- Di desktop, tombol yang tersembunyi tidak lagi mempersempit teks.
+
+## 0.3.0 — 2026-12-31
+
+### Baru
+- Tempel (paste) gambar langsung di kotak tulis.
+- Edit teks kartu yang sudah terkirim.
+- Hapus bisa diurungkan selama beberapa detik.
+- Pilihan bahasa: English (bawaan) dan Bahasa Indonesia.
+
+### Diubah
+- Tampilan baru untuk inbox, menu Setelan, popup ekstensi Chrome, dan logo.
+
+## 0.2.0 — 2026-09-26
+
+### Baru
+- Tombol salin di tiap pesan.
+
+### Diubah
+- Ikon aksi pesan diseragamkan.
+
+## 0.1.0 — 2026-09-20
+
+### Baru
+- Versi pertama: inbox pribadi untuk teks, link, dan gambar lintas perangkat, dengan PWA, ekstensi Chrome, login Google, dan notifikasi web.

@@ -55,6 +55,10 @@ Dengan Chrome Extension, tindakan tersebut cukup dilakukan dari browser. Device 
 - pencarian histori;
 - thumbnail gambar yang dibuat di browser.
 
+## Changelog
+
+Lihat [CHANGELOG.md](./CHANGELOG.md) untuk perubahan tiap versi.
+
 ## Stack
 
 - TypeScript;
