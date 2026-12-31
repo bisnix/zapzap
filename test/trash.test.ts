@@ -47,16 +47,35 @@ function setup() {
   return { db, add, image, call, list, exists, removed, run }
 }
 
-test('a card can be saved, listed under Saved, and unsaved', async () => {
+test('a saved card leaves the inbox for Saved, and unsaving brings it back', async () => {
   const { add, call, list } = setup()
   add('a'); add('b')
   assert.equal((await call('PATCH', '/api/messages/a/saved', { saved: true })).status, 200)
   assert.deepEqual(await list('?view=saved'), ['a'])
-  assert.deepEqual((await list()).sort(), ['a', 'b'])
+  assert.deepEqual(await list(), ['b'])
   assert.equal((await call('PATCH', '/api/messages/a/saved', { saved: 'yes' })).status, 400)
   assert.equal((await call('PATCH', '/api/messages/a/saved', { saved: false }, 'two')).status, 404)
   assert.equal((await call('PATCH', '/api/messages/a/saved', { saved: false })).status, 200)
   assert.deepEqual(await list('?view=saved'), [])
+  assert.deepEqual((await list()).sort(), ['a', 'b'])
+})
+
+test('search from the inbox still finds saved cards, but not trashed ones', async () => {
+  const { add, call, list } = setup()
+  add('kopi-saved'); add('kopi-new'); add('kopi-gone')
+  await call('PATCH', '/api/messages/kopi-saved/saved', { saved: true })
+  await call('DELETE', '/api/messages/kopi-gone')
+  assert.deepEqual((await list('?q=kopi')).sort(), ['kopi-new', 'kopi-saved'])
+  assert.deepEqual(await list('?view=saved&q=kopi'), ['kopi-saved'])
+  assert.deepEqual(await list(), ['kopi-new'])
+})
+
+test('saved cards do not use up places in an inbox page', async () => {
+  const { add, call } = setup()
+  add('a', 'u1', { created_at: ago(1) }); add('b', 'u1', { created_at: ago(2), saved_at: ago(0) }); add('c', 'u1', { created_at: ago(3) })
+  const page = (await call('GET', '/api/messages?limit=2')).body
+  assert.deepEqual(page.messages.map((message: { id: string }) => message.id), ['a', 'c'])
+  assert.equal(page.more, false)
 })
 
 test('deleting moves a card to Trash and keeps its files; restoring brings it back', async () => {
@@ -77,6 +96,7 @@ test('deleting moves a card to Trash and keeps its files; restoring brings it ba
   assert.equal((await call('POST', '/api/messages/pic/restore')).status, 200)
   assert.equal((await call('POST', '/api/messages/pic/restore')).status, 404)
   assert.deepEqual(await list('?view=saved'), ['pic'])
+  assert.deepEqual(await list(), [])
   assert.deepEqual(await list('?view=trash'), [])
 })
 

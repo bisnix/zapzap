@@ -2,6 +2,14 @@
 
 Perubahan Zapzap dari sudut pandang pemakai. Versi terbaru di atas. Selama masih MVP, nomor versinya `0.x`.
 
+## 0.7.0 — 2026-12-31
+
+### Diubah
+- Kartu yang di-**Simpan** pindah dari inbox ke tab **Tersimpan**, dan tidak lagi dihitung sebagai belum dibaca. **Batal simpan** mengembalikannya ke inbox di tanggal asalnya. Pencarian dari inbox tetap menemukannya.
+
+### Baru
+- **Urungkan** setelah menyimpan atau membatalkan simpan.
+
 ## 0.6.0 — 2026-12-31
 
 ### Baru

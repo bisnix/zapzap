@@ -45,7 +45,7 @@ function Login({ t }: { t: T }) {
   </main>
 }
 
-type Toast = { key: Key }
+type Toast = { key: Key; undo?: () => void }
 
 // While an image or Settings is open, Back closes it instead of leaving the app.
 function useBackClose(open: boolean, close: () => void) {
@@ -202,6 +202,27 @@ function App() {
     } catch { say({ key: 'actionFailed' }) }
   }
 
+  // Saving takes a card out of the inbox, unsaving takes it out of Saved: move it at once, with Undo.
+  async function setSaved(id: string, saved: boolean, undoing = false) {
+    const card = document.activeElement?.closest('.row')
+    const index = card ? [...document.querySelectorAll('.row')].indexOf(card) : -1
+    latest.current++
+    setMessages(value => value.map(message => message.id === id ? { ...message, saved_at: saved ? new Date().toISOString() : null } : message))
+    // A keyboard user carries on from the card that took its place.
+    if (card) requestAnimationFrame(() => {
+      if (card.isConnected) return
+      const rows = document.querySelectorAll('.row')
+      const next = rows[Math.min(index, rows.length - 1)]?.querySelector<HTMLElement>('.more-button')
+      ;(next ?? document.querySelector<HTMLElement>('.filters [aria-pressed="true"]'))?.focus()
+    })
+    try {
+      await api(`/api/messages/${id}/saved`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ saved }) })
+      if (undoing) setToast(null)
+      else say({ key: saved ? 'movedToSaved' : 'backInInbox', undo: () => void setSaved(id, !saved, true) })
+    } catch { say({ key: 'actionFailed' }) }
+    await refresh()
+  }
+
   async function edit(id: string, text: string) {
     await api(`/api/messages/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })
     await refresh()
@@ -212,9 +233,11 @@ function App() {
 
   // Until the chosen list arrives, show nothing rather than the cards of the last one.
   const ready = loaded === view
-  const present = ready ? messages.filter(message => !hidden.has(message.id)) : []
+  // The server leaves these out too; this covers the moment before it has answered.
+  const belongs = (message: Message) => view === 'saved' ? Boolean(message.saved_at) : view === 'trash' || Boolean(search.trim()) || !message.saved_at
+  const present = ready ? messages.filter(message => !hidden.has(message.id) && belongs(message)) : []
   const visible = present.filter(message => view !== 'inbox' || filter === 'all' || kindOf(message) === filter)
-  const unread = present.filter(message => !message.read_at).length
+  const unread = present.filter(message => !message.read_at && !message.saved_at).length
   const groups: Array<{ key: string; rows: Message[] }> = []
   for (const message of visible) {
     const key = dayKey(new Date((view === 'trash' && message.trashed_at) || message.created_at))
@@ -268,7 +291,7 @@ function App() {
         {group.rows.map(message => <MessageRow key={message.id} message={message} t={t}
           time={group.key === 'today' || group.key === 'yesterday' ? time(message.created_at) : dateTime(message.created_at)}
           onRead={() => markRead(message.id)} onDelete={() => remove(message.id)} onEdit={text => edit(message.id, text)} onImage={index => setViewer({ id: message.id, index })}
-          onSave={() => act(`/api/messages/${message.id}/saved`, 'PATCH', { saved: !message.saved_at })}
+          onSave={() => setSaved(message.id, !message.saved_at)}
           onRestore={() => act(`/api/messages/${message.id}/restore`, 'POST', undefined, 'restored')} />)}
       </section>)}
       {more && <button type="button" class="chip-line load-older tap" disabled={loadingOlder} onClick={loadOlder}>{t(loadingOlder ? 'loading' : 'loadOlder')}</button>}
@@ -281,6 +304,7 @@ function App() {
     {viewed && viewer && <Lightbox message={viewed} start={viewer.index} t={t} onClose={() => setViewer(null)} onDelete={viewed.trashed_at ? undefined : () => remove(viewed.id)} />}
     {shown && <div class="toast rise" role="status">
       <span>{t(shown.key, { n: pending.length })}</span>
+      {shown.undo && <button type="button" class="tap" onClick={() => { setToast(null); shown.undo!() }}>{t('undo')}</button>}
       {(shown.key === 'deleted' || shown.key === 'deletedN') && pending.length > 0 && <button type="button" class="tap" onClick={undo}>{t('undo')}</button>}
     </div>}
   </div>

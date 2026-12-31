@@ -3,7 +3,7 @@ const KEY = 'zapzap-lang'
 
 const en = {
   search: 'Search text or links', searchButton: 'Search messages', settings: 'Settings', remove: 'Delete', markRead: 'Mark read', open: 'Open', copy: 'Copy', copied: 'Copied', openImages: 'Open images',
-  nothing: 'Nothing found', tryAnother: 'Try another word, or go back to All.', emptyTitle: 'Your inbox is empty', emptyText: 'Send your first message from here or from the Chrome extension.',
+  nothing: 'Nothing found', tryAnother: 'Try another word, or go back to All.', emptyTitle: 'Your inbox is empty', emptyText: 'Send from here or the Chrome extension. Saved cards are in the Saved tab.',
   addImage: 'Add image', writeOrPaste: 'Write or paste something', compose: 'Write a message', undo: 'Undo', sendAll: 'Send to all devices', close: 'Close', messageLabel: 'Message', placeholder: 'Write a note or paste a link', paste: 'Paste', removeImage: 'Remove image',
   imageCount: '{n} of up to 10 images', imageSize: '{mb} MB of 50 MB', send: 'Send', sending: 'Sending…', closeImage: 'Close image', imageN: 'Image {n}', download: 'Download', downloadAll: 'Download all', original: 'Original link', back: 'Back to inbox',
   language: 'Language', notifications: 'Notifications', devices: 'Devices', pairNew: 'Pair new', revoke: 'Revoke', codeFor: 'Code for a new extension', codeHint: 'Type it in the extension popup. Valid for 10 minutes.', noDevices: 'No devices yet.',
@@ -14,7 +14,7 @@ const en = {
   sendFailed: 'Could not send the message.', deleteFailed: 'Could not delete the message.', actionFailed: 'That did not work. Try again.', pasteFailed: 'Could not read the clipboard. Paste into the box instead.',
   edit: 'Edit', save: 'Save', cancel: 'Cancel', addNote: 'Add a note', editFailed: 'Could not save. Your text is still here, try again.',
   moreActions: 'More actions', deletedN: '{n} moved to Trash',
-  saved: 'Saved', saveCard: 'Save', unsave: 'Unsave', savedEmpty: 'Nothing saved yet', savedHint: 'Choose Save on a card to keep it here.',
+  saved: 'Saved', saveCard: 'Save', unsave: 'Unsave', movedToSaved: 'Moved to Saved', backInInbox: 'Back in the inbox', savedEmpty: 'Nothing saved yet', savedHint: 'Choose Save on a card to keep it here.',
   trash: 'Trash', trashNote: 'Cards here are removed for good after 30 days.', trashEmpty: 'Trash is empty', restore: 'Restore', restored: 'Restored',
   emptyTrash: 'Empty Trash', emptyTrashAsk: 'Remove everything in Trash for good? This cannot be undone.', trashEmptied: 'Trash emptied', loadOlder: 'Load older',
   tooMany: 'Up to 10 images per message.', fileTooBig: 'Each image can be up to 20 MB.', totalTooBig: 'Images can total up to 50 MB.', badImage: 'That image could not be read.',
@@ -27,7 +27,7 @@ export type Key = keyof typeof en
 
 const id: Record<Key, string> = {
   search: 'Cari teks atau link', searchButton: 'Cari pesan', settings: 'Setelan', remove: 'Hapus', markRead: 'Dibaca', open: 'Buka', copy: 'Salin', copied: 'Disalin', openImages: 'Buka gambar',
-  nothing: 'Nggak ketemu', tryAnother: 'Coba kata lain, atau balik ke Semua.', emptyTitle: 'Inbox masih kosong', emptyText: 'Kirim pesan pertamamu dari sini atau dari Chrome extension.',
+  nothing: 'Nggak ketemu', tryAnother: 'Coba kata lain, atau balik ke Semua.', emptyTitle: 'Inbox masih kosong', emptyText: 'Kirim dari sini atau dari Chrome extension. Kartu yang disimpan ada di tab Tersimpan.',
   addImage: 'Tambah gambar', writeOrPaste: 'Tulis atau tempel sesuatu', compose: 'Tulis pesan', undo: 'Urungkan', sendAll: 'Kirim ke semua device', close: 'Tutup', messageLabel: 'Isi pesan', placeholder: 'Tulis catatan atau tempel link', paste: 'Tempel', removeImage: 'Lepas gambar',
   imageCount: '{n} dari maks 10 gambar', imageSize: '{mb} MB dari 50 MB', send: 'Kirim', sending: 'Mengirim…', closeImage: 'Tutup gambar', imageN: 'Gambar {n}', download: 'Unduh', downloadAll: 'Unduh semua', original: 'Link asli', back: 'Kembali ke inbox',
   language: 'Bahasa', notifications: 'Notifikasi', devices: 'Perangkat', pairNew: 'Pair baru', revoke: 'Cabut', codeFor: 'Kode untuk extension baru', codeHint: 'Ketik di popup extension. Berlaku 10 menit.', noDevices: 'Belum ada perangkat.',
@@ -38,7 +38,7 @@ const id: Record<Key, string> = {
   sendFailed: 'Gagal mengirim pesan.', deleteFailed: 'Gagal menghapus pesan.', actionFailed: 'Gagal. Coba lagi.', pasteFailed: 'Clipboard tidak bisa dibaca. Paste langsung di kotak tulis.',
   edit: 'Edit', save: 'Simpan', cancel: 'Batal', addNote: 'Tambahkan catatan', editFailed: 'Gagal menyimpan. Teksmu masih ada, coba lagi.',
   moreActions: 'Aksi lainnya', deletedN: '{n} dipindah ke Sampah',
-  saved: 'Tersimpan', saveCard: 'Simpan', unsave: 'Batal simpan', savedEmpty: 'Belum ada yang disimpan', savedHint: 'Pilih Simpan di kartu supaya muncul di sini.',
+  saved: 'Tersimpan', saveCard: 'Simpan', unsave: 'Batal simpan', movedToSaved: 'Dipindah ke Tersimpan', backInInbox: 'Kembali ke inbox', savedEmpty: 'Belum ada yang disimpan', savedHint: 'Pilih Simpan di kartu supaya muncul di sini.',
   trash: 'Sampah', trashNote: 'Kartu di sini hilang permanen setelah 30 hari.', trashEmpty: 'Sampah kosong', restore: 'Pulihkan', restored: 'Dipulihkan',
   emptyTrash: 'Kosongkan Sampah', emptyTrashAsk: 'Hapus permanen semua isi Sampah? Ini tidak bisa dibatalkan.', trashEmptied: 'Sampah dikosongkan', loadOlder: 'Muat yang lebih lama',
   tooMany: 'Maksimal 10 gambar dalam satu kiriman.', fileTooBig: 'Ukuran setiap gambar maksimal 20 MB.', totalTooBig: 'Total ukuran gambar maksimal 50 MB.', badImage: 'Gambar tidak dapat dibaca.',

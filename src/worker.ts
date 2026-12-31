@@ -225,7 +225,9 @@ app.get('/api/messages', async (c) => {
   // Trash is ordered by when a card was deleted, the other lists by when it was sent.
   const view = c.req.query('view')
   const sort = view === 'trash' ? 'm.trashed_at' : 'm.created_at'
-  const only = view === 'trash' ? 'm.trashed_at IS NOT NULL' : view === 'saved' ? 'm.deleted_at IS NULL AND m.saved_at IS NOT NULL' : 'm.deleted_at IS NULL'
+  const only = view === 'trash' ? 'm.trashed_at IS NOT NULL' : view === 'saved' ? 'm.deleted_at IS NULL AND m.saved_at IS NOT NULL'
+    // Saved cards have been sorted out of the inbox. A search still finds them.
+    : query ? 'm.deleted_at IS NULL' : 'm.deleted_at IS NULL AND m.saved_at IS NULL'
   const rows = await c.env.DB.prepare(
     `SELECT m.id, m.type, m.text_content, m.url, m.attachment_key, m.thumbnail_key, m.created_at, m.sender_device_id, m.saved_at, m.trashed_at,
             COALESCE(mr.read_at, m.read_at) AS read_at, d.name AS sender_name
