@@ -3,9 +3,10 @@ import { kindOf, shortUrl, type Message } from './lib.ts'
 import { copyMessage, imagesOf, textOf } from './media.ts'
 import type { T } from './i18n.ts'
 import { useLinkPreview } from './link.ts'
-import { BookmarkIcon, CheckIcon, CopyIcon, EditIcon, ImageIcon, LinkIcon, MoreIcon, NoteIcon, OpenIcon, RestoreIcon, TrashIcon } from './icons.tsx'
+import { BookmarkIcon, CheckIcon, CopyIcon, EditIcon, ImageIcon, LinkIcon, MoreIcon, NoteIcon, OpenIcon, RestoreIcon, SelectIcon, TrashIcon } from './icons.tsx'
 
-type Props = { message: Message; t: T; time: string; onRead: () => void; onDelete: () => void; onEdit: (text: string) => Promise<void>; onImage: (index: number) => void; onSave: () => void; onRestore: () => void }
+type Props = { message: Message; t: T; time: string; onRead: () => void; onDelete: () => void; onEdit: (text: string) => Promise<void>; onImage: (index: number) => void; onSave: () => void; onRestore: () => void
+  selecting: boolean; selected: boolean; onSelect: (range: boolean) => void }
 
 function linkify(value: string) {
   return value.split(/(https?:\/\/[^\s]+)/g).map((part, index) => /^https?:\/\//.test(part)
@@ -28,7 +29,7 @@ function LinkTile({ src }: { src?: string | null }) {
   </span>
 }
 
-export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage, onSave, onRestore }: Props) {
+export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage, onSave, onRestore, selecting, selected, onSelect }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [menu, setMenu] = useState(false)
   const actions = useRef<HTMLDivElement>(null)
@@ -67,7 +68,10 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
   const [failed, setFailed] = useState(false)
   const editing = draft !== null
   const start = useRef<{ x: number; y: number; swiping: boolean } | null>(null)
+  const press = useRef({ timer: 0, x: 0, y: 0, fired: false })
   const kind = kindOf(message)
+  const endPress = () => window.clearTimeout(press.current.timer)
+  useEffect(() => endPress, [])
   const images = imagesOf(message)
   const text = textOf(message)
   const trashed = Boolean(message.trashed_at)
@@ -100,8 +104,18 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
     if (event.key === 'Escape') setDraft(null)
     else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void save() }
   }
-  function touchStart(event: TouchEvent) { if (editing || trashed || (event.target as HTMLElement).closest('.row-actions')) return; start.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, swiping: false } }
+  function touchStart(event: TouchEvent) {
+    press.current.fired = false
+    if (editing || selecting || (event.target as HTMLElement).closest('.row-actions')) return
+    const { clientX: x, clientY: y } = event.touches[0]
+    // Holding a card starts selecting. An opened card keeps the usual hold-to-select-text.
+    if (!expanded && event.touches.length === 1) press.current = { x, y, fired: false, timer: window.setTimeout(() => {
+      press.current.fired = true; start.current = null; setOffset(0); setMenu(false); onSelect(false)
+    }, 500) }
+    if (!trashed) start.current = { x, y, swiping: false }
+  }
   function touchMove(event: TouchEvent) {
+    if (Math.hypot(event.touches[0].clientX - press.current.x, event.touches[0].clientY - press.current.y) > 8) endPress()
     const from = start.current
     if (!from) return
     const dx = event.touches[0].clientX - from.x; const dy = event.touches[0].clientY - from.y
@@ -113,28 +127,38 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
     }
     setOffset(Math.max(-104, Math.min(unread ? 104 : 0, dx)))
   }
-  function touchEnd() {
-    if (offset < -70) onDelete(); else if (offset > 70) onRead()
+  function touchEnd(event: TouchEvent) {
+    endPress()
+    // Lifting the finger after a hold must not also tap what is under it.
+    if (press.current.fired) { event.preventDefault(); press.current.fired = false }
+    else if (offset < -70) onDelete()
+    else if (offset > 70) onRead()
     setOffset(0); start.current = null
+  }
+  // While selecting, a tap anywhere on the card picks it: no links, no images.
+  function pick(event: MouseEvent) {
+    if (!selecting) return
+    event.preventDefault(); event.stopPropagation(); onSelect(event.shiftKey)
   }
   function toggle(event: Event) {
     if (editing || (event.target as HTMLElement).closest('a,button') || window.getSelection()?.toString()) return
     setExpanded(value => !value)
   }
 
-  return <article ref={row} class={`row${bare ? ' bare-link' : ''}${unread ? ' unread' : ''}${expanded ? ' expanded' : ''}${editing ? ' editing' : ''}${menu ? ' menu' : ''}`} onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}>
+  return <article ref={row} data-id={message.id} class={`row${bare ? ' bare-link' : ''}${unread ? ' unread' : ''}${expanded ? ' expanded' : ''}${editing ? ' editing' : ''}${menu ? ' menu' : ''}${selected ? ' selected' : ''}`} onClickCapture={pick} onContextMenu={event => { if (selecting || press.current.fired) event.preventDefault() }} onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}>
     {offset !== 0 && <div class={`swipe ${offset < 0 ? 'swipe-delete' : 'swipe-read'}`}>{offset < 0 ? <><TrashIcon />{t('remove')}</> : <><CheckIcon />{t('markRead')}</>}</div>}
     <div class="row-body" style={offset ? { transform: `translateX(${offset}px)` } : undefined}>
-      {kind === 'link' && url ? <LinkTile key={preview?.image || url} src={preview?.image} /> : <span class="tile">{kind === 'link' ? <LinkIcon /> : kind === 'image' ? <ImageIcon /> : <NoteIcon />}</span>}
-      <div class="row-main" tabIndex={0} aria-expanded={expanded} onClick={toggle} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setExpanded(value => !value) } }}>
-        {draft === null ? bare ? <div class="row-title"><a class={pageTitle ? 'page-title' : 'short-url'} href={url} target="_blank" rel="noreferrer">{pageTitle || shortUrl(url)}</a></div>
+      {selecting ? <span class={`tile pick${kind === 'link' && url ? ' link-tile' : ''}`} aria-hidden="true">{selected && <CheckIcon />}</span>
+        : kind === 'link' && url ? <LinkTile key={preview?.image || url} src={preview?.image} /> : <span class="tile">{kind === 'link' ? <LinkIcon /> : kind === 'image' ? <ImageIcon /> : <NoteIcon />}</span>}
+      <div class="row-main" tabIndex={0} role={selecting ? 'checkbox' : undefined} aria-checked={selecting ? selected : undefined} aria-expanded={selecting ? undefined : expanded} onClick={toggle} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); if (selecting) onSelect(event.shiftKey); else setExpanded(value => !value) } }}>
+        {selecting ? <div class="row-title">{bare ? pageTitle || shortUrl(url) : title}</div> : draft === null ? bare ? <div class="row-title"><a class={pageTitle ? 'page-title' : 'short-url'} href={url} target="_blank" rel="noreferrer">{pageTitle || shortUrl(url)}</a></div>
           : <div class="row-title">{linkify(title)}</div> : <form class="editor" onSubmit={event => { event.preventDefault(); void save() }}>
           <textarea ref={focusEnd} aria-label={t('messageLabel')} placeholder={t('addNote')} value={draft} rows={3} maxLength={10000} onInput={event => setDraft(event.currentTarget.value)} onKeyDown={editorKey} />
           {failed && <p class="error" role="alert">{t('editFailed')}</p>}
           <div><button type="button" class="action tap" onClick={() => setDraft(null)}>{t('cancel')}</button><button class="primary tap" disabled={!canSave}>{t('save')}</button></div>
         </form>}
         <div class="row-sub">{saved && <span class="saved-mark" role="img" aria-label={t('saved')}><BookmarkIcon /></span>}{details}</div>
-        {images.length > 0 && <div class="row-images">{images.map((image, index) => <button type="button" class="tap" key={image.attachment_key} aria-label={`${t('openImages')} ${index + 1}`} onClick={() => onImage(index)}>
+        {images.length > 0 && <div class="row-images">{images.map((image, index) => <button type="button" class="tap" key={image.attachment_key} tabIndex={selecting ? -1 : undefined} aria-label={`${t('openImages')} ${index + 1}`} onClick={() => onImage(index)}>
           <img loading="lazy" src={`/api/uploads/${image.thumbnail_key || image.attachment_key}`} alt={t('imageN', { n: index + 1 })} />
         </button>)}</div>}
       </div>
@@ -143,6 +167,7 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
         <button type="button" class="more-button tap" aria-label={t('moreActions')} aria-expanded={menu} onClick={() => setMenu(value => !value)}><MoreIcon /></button>
         <div class="row-more" onClick={() => setMenu(false)}>
           {url && <a class="action tap open-action" href={url} target="_blank" rel="noreferrer"><OpenIcon />{t('open')}</a>}
+          <button type="button" class="action tap" onClick={() => onSelect(false)}><SelectIcon />{t('select')}</button>
           {trashed ? <button type="button" class="action tap" onClick={onRestore}><RestoreIcon />{t('restore')}</button> : <>
             {unread && <button type="button" class="action tap" onClick={onRead}><CheckIcon />{t('markRead')}</button>}
             <button type="button" class="action tap" onClick={onSave}><BookmarkIcon />{t(saved ? 'unsave' : 'saveCard')}</button>

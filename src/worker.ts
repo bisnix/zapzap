@@ -28,6 +28,7 @@ type Device = { id: string; user_id: string; name: string; type: string }
 
 const app = new Hono<Env>()
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+const MAX_BULK = 500
 const MAX_ATTACHMENTS = 10
 const MAX_TOTAL_IMAGE_BYTES = 50 * 1024 * 1024
 const MAX_TEXT_LENGTH = 10_000
@@ -287,6 +288,31 @@ app.post('/api/messages', async (c) => {
   c.executionCtx.waitUntil(notifyUser(c.env, c.var.user.id, { id: messageId, type, text: body.text, url: body.url }))
   later(c, () => fillTitle(c.env.DB, messageId))
   return c.json({ id: messageId }, 201)
+})
+
+// One request for several cards. Only the caller's own are touched; `done` lists the ones that were.
+app.post('/api/messages/bulk', async (c) => {
+  const body = await c.req.json<{ action?: unknown; ids?: unknown }>().catch(() => null)
+  const ids = body?.ids
+  if (!Array.isArray(ids) || !ids.length || ids.length > MAX_BULK || !ids.every(value => typeof value === 'string')) return c.json({ error: 'invalid_ids' }, 400)
+  const stamp = now()
+  const changes: Record<string, [string, string, string[]]> = {
+    delete: ['deleted_at = ?, trashed_at = ?', 'deleted_at IS NULL', [stamp, stamp]],
+    restore: ['deleted_at = NULL, trashed_at = NULL', 'trashed_at IS NOT NULL', []],
+    save: ['saved_at = COALESCE(saved_at, ?)', 'deleted_at IS NULL', [stamp]],
+    unsave: ['saved_at = NULL', 'deleted_at IS NULL', []],
+    read: ['read_at = COALESCE(read_at, ?)', 'deleted_at IS NULL', [stamp]],
+  }
+  const change = typeof body?.action === 'string' && Object.hasOwn(changes, body.action) ? changes[body.action] : null
+  if (!change) return c.json({ error: 'invalid_action' }, 400)
+  const [set, when, values] = change
+  // The ids travel as one JSON value: D1 allows only 100 bound parameters.
+  const rows = await c.env.DB.prepare(`UPDATE messages SET ${set} WHERE id IN (SELECT value FROM json_each(?)) AND user_id = ? AND ${when} RETURNING id`)
+    .bind(...values, JSON.stringify(ids), c.var.user.id).all()
+  const done = (rows.results as unknown as Array<{ id: string }>).map(row => row.id)
+  if (body!.action === 'read' && c.var.device) await c.env.DB.prepare(`UPDATE message_recipients SET read_at = ? WHERE device_id = ? AND message_id IN (SELECT value FROM json_each(?))`)
+    .bind(stamp, c.var.device.id, JSON.stringify(done)).run()
+  return c.json({ done })
 })
 
 app.patch('/api/messages/:id', async (c) => {

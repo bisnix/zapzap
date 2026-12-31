@@ -70,6 +70,20 @@ export function createDeleter(send: (id: string) => Promise<void>, delay = 5000)
   }
 }
 
+/** The ids from one card to another, both included, whichever comes first. */
+export function between(ids: string[], from: string, to: string) {
+  const a = ids.indexOf(from); const b = ids.indexOf(to)
+  return a < 0 || b < 0 ? [to] : ids.slice(Math.min(a, b), Math.max(a, b) + 1)
+}
+
+/** A card's words: what was written, plus its link if the words do not already hold it. */
+export const textOf = (message: { text_content?: string; url?: string }) => [
+  message.text_content || '',
+  message.url && !message.text_content?.includes(message.url) ? message.url : '',
+].filter(Boolean).join('\n')
+
+export const joinedText = (messages: Array<{ text_content?: string; url?: string }>) => messages.map(textOf).filter(Boolean).join('\n')
+
 type Cursor = { id: string; created_at: string }
 
 /** Loads the newest `count` pages, each one starting after the last card of the page before. */

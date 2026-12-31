@@ -1,11 +1,12 @@
 import { render } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import './styles.css'
-import { createDeleter, dayKey, kindOf, loadPages, type Kind, type Message } from './lib.ts'
-import { api } from './media.ts'
+import { between, createDeleter, dayKey, joinedText, kindOf, loadPages, type Kind, type Message } from './lib.ts'
+import { api, writeText } from './media.ts'
 import { saveLang, storedLang, translator, type Key, type Lang, type T } from './i18n.ts'
 import { Compose } from './compose.tsx'
 import { MessageRow } from './message.tsx'
+import { SelectBar, type BulkAction } from './select-bar.tsx'
 import { Lightbox } from './lightbox.tsx'
 import { Settings } from './settings.tsx'
 import { BackIcon, BookmarkIcon, GearIcon, GoogleIcon, Logo, SearchIcon } from './icons.tsx'
@@ -45,7 +46,7 @@ function Login({ t }: { t: T }) {
   </main>
 }
 
-type Toast = { key: Key; undo?: () => void }
+type Toast = { key: Key; n?: number; undo?: () => void }
 
 // While an image or Settings is open, Back closes it instead of leaving the app.
 function useBackClose(open: boolean, close: () => void) {
@@ -83,6 +84,11 @@ function App() {
   const [more, setMore] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [sharedSent, setSharedSent] = useState(false)
+  // null: not selecting.
+  const [selected, setSelected] = useState<Set<string> | null>(null)
+  const [busy, setBusy] = useState(false)
+  const selecting = selected !== null
+  const anchor = useRef('')
   const pages = useRef(1)
   const latest = useRef(0)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -142,15 +148,16 @@ function App() {
     setLoadingOlder(false)
   }
   // Back closes what is on top: an image opened from Trash returns to Trash.
-  const layers = useRef({ trash, viewer: false })
-  layers.current = { trash, viewer: Boolean(viewer) }
-  useBackClose(Boolean(settings || viewer || trash), () => {
+  const layers = useRef({ trash, viewer: false, selecting })
+  layers.current = { trash, viewer: Boolean(viewer), selecting }
+  useBackClose(Boolean(settings || viewer || trash || selecting), () => {
+    if (layers.current.selecting) { setSelected(null); if (layers.current.trash) history.pushState({ layer: true }, ''); return }
     if (layers.current.trash && layers.current.viewer) { setViewer(null); history.pushState({ layer: true }, ''); return }
     setSettings(false); setViewer(null); closeTrash()
   })
-  function openTrash() { deleter.flush(); pages.current = 1; setSettings(false); setSearch(''); setTrash(true); window.scrollTo(0, 0) }
-  function closeTrash() { if (layers.current.trash) pages.current = 1; setTrash(false); setAsking(false) }
-  function choose(next: Filter) { if ((next === 'saved') !== (filter === 'saved')) pages.current = 1; setFilter(next) }
+  function openTrash() { setSelected(null); deleter.flush(); pages.current = 1; setSettings(false); setSearch(''); setTrash(true); window.scrollTo(0, 0) }
+  function closeTrash() { setSelected(null); if (layers.current.trash) pages.current = 1; setTrash(false); setAsking(false) }
+  function choose(next: Filter) { if (next !== filter) setSelected(null); if ((next === 'saved') !== (filter === 'saved')) pages.current = 1; setFilter(next) }
 
   useEffect(() => { document.documentElement.lang = lang; saveLang(lang) }, [lang])
   useEffect(() => { api<{ user: { email: string } }>('/api/me').then(result => setUser(result.user)).catch(() => setUser(null)).finally(() => setLoading(false)) }, [])
@@ -202,6 +209,77 @@ function App() {
     } catch { say({ key: 'actionFailed' }) }
   }
 
+  function focusRow(index: number) {
+    const rows = document.querySelectorAll('.row')
+    const next = rows[Math.max(0, Math.min(index, rows.length - 1))]?.querySelector<HTMLElement>('.more-button')
+    ;(next ?? document.querySelector<HTMLElement>('.filters [aria-pressed="true"], .trash-head button'))?.focus()
+  }
+  const rowIndex = (id: string) => [...document.querySelectorAll<HTMLElement>('.row')].findIndex(row => row.dataset.id === id)
+
+  function endSelect() {
+    const index = rowIndex(anchor.current)
+    setSelected(null)
+    requestAnimationFrame(() => focusRow(index))
+  }
+  function select(id: string, range: boolean, order: string[]) {
+    // Pending single deletes are sent first, so their Undo never mixes with the one for a selection.
+    if (!selecting) { deleter.flush(); setToast(null); setSettings(false); requestAnimationFrame(() => document.querySelector<HTMLElement>(`.row[data-id="${id}"] .row-main`)?.focus()) }
+    const from = anchor.current
+    anchor.current = id
+    setSelected(value => {
+      const next = new Set(value)
+      if (value && range) between(order, from, id).forEach(other => next.add(other))
+      else if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }
+
+  // The server takes up to 500 ids at once.
+  async function send(action: BulkAction, ids: string[]) {
+    const done: string[] = []
+    for (let at = 0; at < ids.length; at += 500) {
+      const result = await api<{ done: string[] }>('/api/messages/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ids: ids.slice(at, at + 500) }) })
+      done.push(...result.done)
+    }
+    return done
+  }
+  async function bulk(action: BulkAction, chosen: Message[]) {
+    // Only the cards this changes, so that Undo leaves the others as they were.
+    const ids = chosen.filter(message => action === 'save' ? !message.saved_at : action === 'read' ? !message.read_at : true).map(message => message.id)
+    if (!ids.length) return endSelect()
+    const index = Math.min(...chosen.map(message => rowIndex(message.id)))
+    setBusy(true)
+    try {
+      const done = await send(action, ids)
+      const failed = ids.filter(id => !done.includes(id))
+      const stamp = new Date().toISOString()
+      latest.current++
+      setMessages(value => action === 'delete' || action === 'restore' ? value.filter(message => !done.includes(message.id))
+        : value.map(message => !done.includes(message.id) ? message : action === 'read' ? { ...message, read_at: stamp } : { ...message, saved_at: action === 'save' ? stamp : null }))
+      const reverse: Partial<Record<BulkAction, BulkAction>> = { delete: 'restore', save: 'unsave', unsave: 'save' }
+      const back = reverse[action]
+      const said: Record<BulkAction, Key> = { delete: 'deletedN', restore: 'restoredN', save: 'savedN', unsave: 'unsavedN', read: 'markedRead' }
+      if (failed.length) { setSelected(new Set(failed)); say({ key: 'partFailed', n: failed.length }) }
+      else {
+        setSelected(null)
+        requestAnimationFrame(() => focusRow(index))
+        say({ key: said[action], n: done.length, undo: back && (() => void send(back, done).then(restored => { if (restored.length < done.length) say({ key: 'partFailed', n: done.length - restored.length }) }, () => say({ key: 'actionFailed' })).then(refresh)) })
+      }
+    } catch { say({ key: 'actionFailed' }) }
+    setBusy(false)
+    await refresh()
+  }
+  async function copyAll(chosen: Message[]) {
+    try { await writeText(joinedText(chosen)); setSelected(null); say({ key: 'copiedN', n: chosen.filter(message => joinedText([message])).length }) } catch { say({ key: 'copyFailed' }) }
+  }
+
+  useEffect(() => {
+    if (!selecting) return
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') endSelect() }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [selecting])
+
   // Saving takes a card out of the inbox, unsaving takes it out of Saved: move it at once, with Undo.
   async function setSaved(id: string, saved: boolean, undoing = false) {
     const card = document.activeElement?.closest('.row')
@@ -209,12 +287,7 @@ function App() {
     latest.current++
     setMessages(value => value.map(message => message.id === id ? { ...message, saved_at: saved ? new Date().toISOString() : null } : message))
     // A keyboard user carries on from the card that took its place.
-    if (card) requestAnimationFrame(() => {
-      if (card.isConnected) return
-      const rows = document.querySelectorAll('.row')
-      const next = rows[Math.min(index, rows.length - 1)]?.querySelector<HTMLElement>('.more-button')
-      ;(next ?? document.querySelector<HTMLElement>('.filters [aria-pressed="true"]'))?.focus()
-    })
+    if (card) requestAnimationFrame(() => { if (!card.isConnected) focusRow(index) })
     try {
       await api(`/api/messages/${id}/saved`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ saved }) })
       if (undoing) setToast(null)
@@ -238,6 +311,9 @@ function App() {
   const present = ready ? messages.filter(message => !hidden.has(message.id) && belongs(message)) : []
   const visible = present.filter(message => view !== 'inbox' || filter === 'all' || kindOf(message) === filter)
   const unread = present.filter(message => !message.read_at && !message.saved_at).length
+  // What the actions apply to: chosen cards that are on screen now.
+  const chosen = selected ? visible.filter(message => selected.has(message.id)) : []
+  const order = visible.map(message => message.id)
   const groups: Array<{ key: string; rows: Message[] }> = []
   for (const message of visible) {
     const key = dayKey(new Date((view === 'trash' && message.trashed_at) || message.created_at))
@@ -259,13 +335,13 @@ function App() {
     {wide && <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd>}
   </label>
 
-  return <div class="app">
+  return <div class={`app${selecting ? ' selecting' : ''}`}>
     <header class="top">
       <a href="/" class="home"><Logo /></a>
       {wide && searchField}
       <div class="top-actions">
         {!wide && <button type="button" class="icon-button tap" aria-label={t('searchButton')} aria-expanded={searching} onClick={() => { setSearching(!searching); setSearch(''); pages.current = 1 }}><SearchIcon /></button>}
-        <button type="button" class="icon-button tap" aria-label={t('settings')} title={t('settings')} aria-expanded={settings} onClick={() => setSettings(!settings)}><GearIcon /></button>
+        <button type="button" class="icon-button tap" aria-label={t('settings')} title={t('settings')} aria-expanded={settings} onClick={() => { setSelected(null); setSettings(!settings) }}><GearIcon /></button>
       </div>
     </header>
     <main class="content">
@@ -289,6 +365,7 @@ function App() {
       {groups.map(group => <section key={group.key}>
         <h2 class="day">{groupName(group.key)}</h2>
         {group.rows.map(message => <MessageRow key={message.id} message={message} t={t}
+          selecting={selecting} selected={Boolean(selected?.has(message.id))} onSelect={range => select(message.id, range, order)}
           time={group.key === 'today' || group.key === 'yesterday' ? time(message.created_at) : dateTime(message.created_at)}
           onRead={() => markRead(message.id)} onDelete={() => remove(message.id)} onEdit={text => edit(message.id, text)} onImage={index => setViewer({ id: message.id, index })}
           onSave={() => setSaved(message.id, !message.saved_at)}
@@ -302,8 +379,11 @@ function App() {
     </main>
     {settings && <Settings t={t} wide={wide} lang={lang} onLang={setLang} email={user.email} format={dateTime} onClose={() => setSettings(false)} onTrash={openTrash} />}
     {viewed && viewer && <Lightbox message={viewed} start={viewer.index} t={t} onClose={() => setViewer(null)} onDelete={viewed.trashed_at ? undefined : () => remove(viewed.id)} />}
+    {selecting && <SelectBar t={t} count={chosen.length} total={visible.length} trash={trash} busy={busy}
+      allSaved={chosen.length > 0 && chosen.every(message => message.saved_at)} unread={chosen.some(message => !message.read_at)} text={Boolean(joinedText(chosen))}
+      onAll={() => setSelected(new Set(order))} onAction={action => void bulk(action, chosen)} onCopy={() => void copyAll(chosen)} onClose={endSelect} />}
     {shown && <div class="toast rise" role="status">
-      <span>{t(shown.key, { n: pending.length })}</span>
+      <span>{t(shown.key, { n: shown.n ?? pending.length })}</span>
       {shown.undo && <button type="button" class="tap" onClick={() => { setToast(null); shown.undo!() }}>{t('undo')}</button>}
       {(shown.key === 'deleted' || shown.key === 'deletedN') && pending.length > 0 && <button type="button" class="tap" onClick={undo}>{t('undo')}</button>}
     </div>}

@@ -128,6 +128,23 @@ small { font-size:13px; color:var(--soft); }
 .editor > div { display:flex; justify-content:flex-end; gap:8px; }
 .editor .action, .editor .primary { flex:none; min-width:88px; height:40px; min-height:40px; }
 
+/* Selecting several cards */
+.row.selected .row-body { background:var(--hover); }
+.tile.pick { background:transparent; border:2px solid var(--line2); }
+.tile.pick.link-tile { width:56px; height:56px; }
+.row.selected .tile.pick { background:var(--ink); border-color:var(--ink); color:var(--onink); }
+.selecting .row { user-select:none; -webkit-user-select:none; }
+.selecting .row-main, .selecting .row-images button { cursor:pointer; }
+.selecting .row-actions { visibility:hidden; }
+@media (pointer:coarse) { .row:not(.expanded):not(.editing) .row-main { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; } .row-main a, .row-main img { -webkit-touch-callout:none; } .row.expanded .row-main a { -webkit-touch-callout:default; } }
+.select-bar { position:fixed; z-index:7; left:0; right:0; bottom:0; padding:8px 6px calc(10px + env(safe-area-inset-bottom)); background:var(--paper); border-top:1px solid var(--line); }
+.select-bar > div { display:flex; align-items:center; max-width:824px; margin:0 auto; }
+.select-bar button { display:flex; align-items:center; justify-content:center; gap:7px; min-width:44px; min-height:48px; padding:0 10px; border-radius:12px; font-size:13px; font-weight:600; white-space:nowrap; }
+.select-bar button > span { display:none; }
+.select-bar strong { flex:1; padding-left:4px; font-size:15px; }
+.select-bar strong span { display:none; }
+.selecting .compose-bar { display:none; }
+
 /* Composer */
 .compose-error { display:block; width:100%; min-height:36px; padding:0 8px 6px; text-align:left; }
 .load-older { justify-content:center; margin:16px auto; }
@@ -260,6 +277,11 @@ small { font-size:13px; color:var(--soft); }
   .toast { left:50%; right:auto; bottom:28px; width:320px; transform:translateX(-50%); }
   .toast.rise { animation:none; }
   .lightbox-main { padding-top:0; }
+  .select-bar { padding:8px 32px; background:var(--surface); }
+  .select-bar button { min-height:44px; }
+  .select-bar button > span, .select-bar strong span { display:inline; }
+  .selecting .toast { bottom:80px; }
+  .row.selected { background:var(--hover); }
 }
 /* Fingers need bigger targets. */
 @media (min-width:760px) and (hover:none), (min-width:760px) and (pointer:coarse) {

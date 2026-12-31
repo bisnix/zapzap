@@ -2,6 +2,13 @@
 
 Perubahan Zapzap dari sudut pandang pemakai. Versi terbaru di atas. Selama masih MVP, nomor versinya `0.x`.
 
+## 0.9.0 — 2026-12-31
+
+### Baru
+- **Pilih** beberapa kartu sekaligus, lewat menu ⋯ atau tekan lama di HP dan tablet. Kartu terpilih bisa disimpan, ditandai dibaca, disalin, atau dipindah ke Sampah sekaligus. Di Sampah bisa dipulihkan sekaligus.
+- Satu **Urungkan** untuk semua kartu yang dihapus atau disimpan bersamaan.
+- Di desktop: Shift+klik memilih rentang, Esc keluar.
+
 ## 0.8.0 — 2026-12-31
 
 ### Diperbaiki

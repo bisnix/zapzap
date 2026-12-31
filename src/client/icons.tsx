@@ -18,6 +18,8 @@ export const TrashIcon = () => <Line><path d="M3 6h18" /><path d="M8 6V4a1 1 0 0
 export const BookmarkIcon = () => <Line><path d="M6 4h12v17l-6-4-6 4z" /></Line>
 export const RestoreIcon = () => <Line><path d="M4 9h11a5 5 0 0 1 0 10H9" /><path d="m8 5-4 4 4 4" /></Line>
 export const OpenIcon = () => <Line><path d="M14 4h6v6" /><path d="M20 4 10 14" /><path d="M20 14v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" /></Line>
+export const SelectIcon = () => <Line><circle cx="12" cy="12" r="9" /><path d="m8 12.5 3 3 5-6" /></Line>
+export const SelectAllIcon = () => <Line><path d="m3 12 4 4L15 8" /><path d="m11 15 1 1 9-9" /></Line>
 export const XIcon = () => <Line><path d="M6 6l12 12M18 6 6 18" /></Line>
 export const SendIcon = () => <Line width={2.2}><path d="M12 20V5" /><path d="m5.5 11.5 6.5-6.5 6.5 6.5" /></Line>
 export const PasteIcon = () => <Line><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4a3 3 0 0 1 6 0" /><path d="M9 11h6M9 15h4" /></Line>

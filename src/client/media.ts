@@ -1,3 +1,4 @@
+import { textOf } from './lib.ts'
 import { isUrl, type Message } from './lib.ts'
 
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
@@ -42,10 +43,7 @@ export async function sendMessage(text: string, files: File[]) {
 export const imagesOf = (message: Message) => message.attachments?.length ? message.attachments
   : message.attachment_key ? [{ attachment_key: message.attachment_key, thumbnail_key: message.thumbnail_key }] : []
 
-export const textOf = (message: Message) => [
-  message.text_content || '',
-  message.url && !message.text_content?.includes(message.url) ? message.url : '',
-].filter(Boolean).join('\n')
+export { textOf }
 
 async function toPngBlob(blob: Blob): Promise<Blob> {
   if (blob.type === 'image/png') return blob
