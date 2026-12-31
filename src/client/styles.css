@@ -144,6 +144,7 @@ button.row-tag::after { content:''; position:absolute; inset:-9px -4px; }
 .tag-list small { font-size:13px; }
 .tag-list svg { color:var(--soft); }
 .tag-picker { width:100%; max-width:100%; max-height:min(70vh,520px); margin:auto 0 0; padding:0; border:0; border-radius:18px 18px 0 0; background:var(--surface); color:var(--ink); overflow:hidden; }
+.tag-picker:focus { outline:0; }
 .tag-picker::backdrop { background:rgba(25,24,19,.4); }
 .tag-picker > div { display:flex; flex-direction:column; gap:6px; max-height:inherit; padding:12px 10px calc(12px + env(safe-area-inset-bottom)); }
 .tag-picker form { display:flex; gap:4px; }

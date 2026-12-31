@@ -52,7 +52,13 @@ export function TagPicker({ t, tags, cards, onToggle, onClose }: { t: T; tags: T
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   // A native dialog keeps focus inside and closes on Escape.
-  useEffect(() => { const element = dialog.current!; element.showModal(); return () => element.close() }, [])
+  useEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    // On touch screens the keyboard would cover the list: it waits for a tap on the field.
+    if (window.matchMedia('(pointer: coarse)').matches) element.focus()
+    return () => element.close()
+  }, [])
   const name = tagName(draft)
   const needle = tagKey(name)
   const shown = tags?.filter(tag => tagKey(tag.name).includes(needle)) ?? []
@@ -69,7 +75,7 @@ export function TagPicker({ t, tags, cards, onToggle, onClose }: { t: T; tags: T
     if (!name) return
     void toggle(exact?.name ?? name, exact?.id ?? null, !exact || have(exact.id) < cards.length).then(() => setDraft(''))
   }
-  return <dialog ref={dialog} class="tag-picker rise" aria-label={t('tags')} onCancel={event => { event.preventDefault(); onClose() }} onClick={event => { if (event.target === dialog.current) onClose() }}>
+  return <dialog ref={dialog} tabIndex={-1} class="tag-picker rise" aria-label={t('tags')} onCancel={event => { event.preventDefault(); onClose() }} onClick={event => { if (event.target === dialog.current) onClose() }}>
     <div>
       <form onSubmit={submit}>
         <input aria-label={t('findTag')} placeholder={t('findTag')} value={draft} maxLength={MAX_TAG + 1} enterKeyHint="done" onInput={event => setDraft(event.currentTarget.value)} />
