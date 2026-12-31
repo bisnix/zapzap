@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { kindOf, shortUrl, type Message } from './lib.ts'
+import { kindOf, shortUrl, type Message, type Tag } from './lib.ts'
 import { copyMessage, imagesOf, textOf } from './media.ts'
 import type { T } from './i18n.ts'
 import { useLinkPreview } from './link.ts'
-import { BookmarkIcon, CheckIcon, CopyIcon, EditIcon, ImageIcon, LinkIcon, MoreIcon, NoteIcon, OpenIcon, RestoreIcon, SelectIcon, TrashIcon } from './icons.tsx'
+import { BookmarkIcon, CheckIcon, CopyIcon, EditIcon, ImageIcon, LinkIcon, MoreIcon, NoteIcon, OpenIcon, RestoreIcon, SelectIcon, TagIcon, TrashIcon } from './icons.tsx'
 
 type Props = { message: Message; t: T; time: string; onRead: () => void; onDelete: () => void; onEdit: (text: string) => Promise<void>; onImage: (index: number) => void; onSave: () => void; onRestore: () => void
-  selecting: boolean; selected: boolean; onSelect: (range: boolean) => void }
+  selecting: boolean; selected: boolean; onSelect: (range: boolean) => void
+  onTag: () => void; onOpenTag: (tag: Tag) => void }
 
 function linkify(value: string, inert: boolean) {
   return value.split(/(https?:\/\/[^\s]+)/g).map((part, index) => /^https?:\/\//.test(part)
@@ -29,7 +30,7 @@ function LinkTile({ src }: { src?: string | null }) {
   </span>
 }
 
-export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage, onSave, onRestore, selecting, selected, onSelect }: Props) {
+export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage, onSave, onRestore, selecting, selected, onSelect, onTag, onOpenTag }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [menu, setMenu] = useState(false)
   const actions = useRef<HTMLDivElement>(null)
@@ -156,7 +157,10 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
           {failed && <p class="error" role="alert">{t('editFailed')}</p>}
           <div><button type="button" class="action tap" onClick={() => setDraft(null)}>{t('cancel')}</button><button class="primary tap" disabled={!canSave}>{t('save')}</button></div>
         </form>}
-        <div class="row-sub">{saved && <span class="saved-mark" role="img" aria-label={t('saved')}><BookmarkIcon /></span>}{details}</div>
+        <div class="row-sub">{saved && <span class="saved-mark" role="img" aria-label={t('saved')}><BookmarkIcon /></span>}{details}
+          {message.tags?.map(tag => trashed ? <span class="row-tag" key={tag.id}> #{tag.name}</span>
+            : <button type="button" class="row-tag" key={tag.id} tabIndex={selecting ? -1 : undefined} onClick={() => onOpenTag(tag)}>#{tag.name}</button>)}
+        </div>
         {images.length > 0 && <div class="row-images">{images.map((image, index) => <button type="button" class="tap" key={image.attachment_key} tabIndex={selecting ? -1 : undefined} aria-label={`${t('openImages')} ${index + 1}`} onClick={() => onImage(index)}>
           <img loading="lazy" src={`/api/uploads/${image.thumbnail_key || image.attachment_key}`} alt={t('imageN', { n: index + 1 })} />
         </button>)}</div>}
@@ -170,6 +174,7 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
           <button type="button" class="action tap" onClick={() => onSelect(false)}><SelectIcon />{t('select')}</button>
           {trashed ? <button type="button" class="action tap" onClick={onRestore}><RestoreIcon />{t('restore')}</button> : <>
             {unread && <button type="button" class="action tap" onClick={onRead}><CheckIcon />{t('markRead')}</button>}
+            <button type="button" class="action tap" onClick={onTag}><TagIcon />{t('tag')}</button>
             <button type="button" class="action tap" onClick={onSave}><BookmarkIcon />{t(saved ? 'unsave' : 'saveCard')}</button>
             <button type="button" class="action tap" onClick={edit}><EditIcon />{t('edit')}</button>
             <button type="button" class="action danger tap" onClick={onDelete}><TrashIcon />{t('remove')}</button>

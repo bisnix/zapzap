@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { sendPushNotification } from '@mmmike/web-push/send'
 import { fetchPreview, fetchPreviewImage } from './preview.ts'
 import { backfillTitles, fillTitle, linkOf } from './titles.ts'
+import { tagKey, tagName } from './tag-name.ts'
 
 type Env = {
   Bindings: {
@@ -29,6 +30,7 @@ type Device = { id: string; user_id: string; name: string; type: string }
 const app = new Hono<Env>()
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_BULK = 500
+const MAX_TAGS_AT_ONCE = 20
 const MAX_ATTACHMENTS = 10
 const MAX_TOTAL_IMAGE_BYTES = 50 * 1024 * 1024
 const MAX_TEXT_LENGTH = 10_000
@@ -230,12 +232,14 @@ app.get('/api/messages', async (c) => {
   // Cursor for older pages: the last card of the page before. The id breaks ties between equal times.
   const before = c.req.query('before') || ''
   const beforeId = c.req.query('beforeId') || ''
+  const tagId = c.req.query('tag') || ''
+  const needle = tagKey(query.replace(/^#/, ''))
   // Trash is ordered by when a card was deleted, the other lists by when it was sent.
   const view = c.req.query('view')
   const sort = view === 'trash' ? 'm.trashed_at' : 'm.created_at'
   const only = view === 'trash' ? 'm.trashed_at IS NOT NULL' : view === 'saved' ? 'm.deleted_at IS NULL AND m.saved_at IS NOT NULL'
     // Saved cards have been sorted out of the inbox. A search still finds them.
-    : query ? 'm.deleted_at IS NULL' : 'm.deleted_at IS NULL AND m.saved_at IS NULL'
+    : query || tagId ? 'm.deleted_at IS NULL' : 'm.deleted_at IS NULL AND m.saved_at IS NULL'
   const rows = await c.env.DB.prepare(
     `SELECT m.id, m.type, m.text_content, m.url, m.attachment_key, m.thumbnail_key, m.created_at, m.sender_device_id, m.saved_at, m.trashed_at, m.page_title,
             COALESCE(mr.read_at, m.read_at) AS read_at, d.name AS sender_name
@@ -243,10 +247,13 @@ app.get('/api/messages', async (c) => {
        AND mr.device_id = ? LEFT JOIN devices d ON d.id = m.sender_device_id
      WHERE m.user_id = ? AND ${only}
        -- instr, not LIKE: % and _ are ordinary characters, and D1 refuses LIKE patterns over 50 bytes.
-       AND (? = '' OR instr(lower(m.text_content), lower(?)) > 0 OR instr(lower(m.url), lower(?)) > 0 OR instr(lower(m.page_title), lower(?)) > 0)
+       AND (? = '' OR instr(lower(m.text_content), lower(?)) > 0 OR instr(lower(m.url), lower(?)) > 0 OR instr(lower(m.page_title), lower(?)) > 0
+         OR (? != '' AND EXISTS (SELECT 1 FROM message_tags mt JOIN tags t ON t.id = mt.tag_id WHERE mt.message_id = m.id AND instr(t.name_key, ?) > 0)))
+       -- A tag opens like a folder. Its owner is already fixed by m.user_id.
+       AND (? = '' OR EXISTS (SELECT 1 FROM message_tags mt JOIN tags t ON t.id = mt.tag_id WHERE mt.message_id = m.id AND mt.tag_id = ? AND t.user_id = m.user_id))
        AND (? = '' OR ${sort} < ? OR (${sort} = ? AND m.id < ?))
      ORDER BY ${sort} DESC, m.id DESC LIMIT ?`
-  ).bind(c.var.device?.id || 'web', c.var.user.id, query, query, query, query, before, before, before, beforeId, limit + 1).all()
+  ).bind(c.var.device?.id || 'web', c.var.user.id, query, query, query, query, needle, needle, tagId, tagId, before, before, before, beforeId, limit + 1).all()
   const messages = (rows.results as unknown as Array<{ id: string }>).slice(0, limit)
   let attachments: Array<Record<string, unknown>> = []
   if (messages.length) {
@@ -260,8 +267,14 @@ app.get('/api/messages', async (c) => {
     list.push({ attachment_key: attachment.attachment_key, thumbnail_key: attachment.thumbnail_key, content_type: attachment.content_type })
     grouped.set(String(attachment.message_id), list)
   }
+  const tagRows = await c.env.DB.prepare(`SELECT mt.message_id, t.id, t.name FROM message_tags mt JOIN tags t ON t.id = mt.tag_id
+    WHERE mt.message_id IN (SELECT value FROM json_each(?)) ORDER BY t.name_key`).bind(JSON.stringify(messages.map(message => message.id))).all()
+  const tagsOf = new Map<string, Array<{ id: string; name: string }>>()
+  for (const row of tagRows.results as unknown as Array<{ message_id: string; id: string; name: string }>) {
+    tagsOf.set(row.message_id, [...(tagsOf.get(row.message_id) || []), { id: row.id, name: row.name }])
+  }
   if (!before) later(c, () => backfillTitles(c.env.DB, c.var.user.id))
-  return c.json({ messages: messages.map(message => ({ ...message, attachments: grouped.get(message.id) || [] })), more: rows.results.length > limit })
+  return c.json({ messages: messages.map(message => ({ ...message, attachments: grouped.get(message.id) || [], tags: tagsOf.get(message.id) || [] })), more: rows.results.length > limit })
 })
 
 app.post('/api/messages', async (c) => {
@@ -288,6 +301,55 @@ app.post('/api/messages', async (c) => {
   c.executionCtx.waitUntil(notifyUser(c.env, c.var.user.id, { id: messageId, type, text: body.text, url: body.url }))
   later(c, () => fillTitle(c.env.DB, messageId))
   return c.json({ id: messageId }, 201)
+})
+
+// Tags: a card can have several. Every statement is limited to the caller's own cards and tags.
+app.get('/api/tags', async (c) => {
+  const rows = await c.env.DB.prepare(`SELECT t.id, t.name, COUNT(m.id) AS count FROM tags t
+    LEFT JOIN message_tags mt ON mt.tag_id = t.id LEFT JOIN messages m ON m.id = mt.message_id AND m.deleted_at IS NULL
+    WHERE t.user_id = ? GROUP BY t.id ORDER BY t.name_key`).bind(c.var.user.id).all()
+  return c.json({ tags: rows.results })
+})
+
+// Adds tags by name (making them if new) and removes tags by id, on one card or many.
+app.post('/api/messages/tags', async (c) => {
+  const body = await c.req.json<{ ids?: unknown; add?: unknown; remove?: unknown }>().catch(() => null)
+  const strings = (value: unknown, max: number): value is string[] => Array.isArray(value) && value.length <= max && value.every(item => typeof item === 'string')
+  const ids = body?.ids; const add = body?.add ?? []; const remove = body?.remove ?? []
+  if (!strings(ids, MAX_BULK) || !ids.length || !strings(add, MAX_TAGS_AT_ONCE) || !strings(remove, MAX_TAGS_AT_ONCE)) return c.json({ error: 'invalid_request' }, 400)
+  const names = add.map(tagName)
+  if (names.some(name => !name)) return c.json({ error: 'invalid_name' }, 400)
+  const owned = await c.env.DB.prepare(`SELECT id FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND user_id = ? AND deleted_at IS NULL`).bind(JSON.stringify(ids), c.var.user.id).all()
+  const done = (owned.results as unknown as Array<{ id: string }>).map(row => row.id)
+  const added: Array<{ id: string; name: string }> = []
+  if (done.length) {
+    for (const name of names) {
+      await c.env.DB.prepare(`INSERT OR IGNORE INTO tags (id, user_id, name, name_key, created_at) VALUES (?, ?, ?, ?, ?)`).bind(id(), c.var.user.id, name, tagKey(name), now()).run()
+      const tag = (await c.env.DB.prepare(`SELECT id, name FROM tags WHERE user_id = ? AND name_key = ?`).bind(c.var.user.id, tagKey(name)).first<{ id: string; name: string }>())!
+      await c.env.DB.prepare(`INSERT OR IGNORE INTO message_tags (message_id, tag_id) SELECT value, ? FROM json_each(?)`).bind(tag.id, JSON.stringify(done)).run()
+      added.push(tag)
+    }
+    if (remove.length) await c.env.DB.prepare(`DELETE FROM message_tags WHERE message_id IN (SELECT value FROM json_each(?))
+      AND tag_id IN (SELECT t.id FROM tags t JOIN json_each(?) r ON r.value = t.id WHERE t.user_id = ?)`).bind(JSON.stringify(done), JSON.stringify(remove), c.var.user.id).run()
+  }
+  return c.json({ done, added })
+})
+
+app.patch('/api/tags/:id', async (c) => {
+  const body = await c.req.json<{ name?: unknown }>().catch(() => null)
+  const name = tagName(body?.name)
+  if (!name) return c.json({ error: 'invalid_name' }, 400)
+  const taken = await c.env.DB.prepare(`SELECT id FROM tags WHERE user_id = ? AND name_key = ? AND id != ?`).bind(c.var.user.id, tagKey(name), c.req.param('id')).first()
+  if (taken) return c.json({ error: 'name_taken' }, 409)
+  const result = await c.env.DB.prepare(`UPDATE tags SET name = ?, name_key = ? WHERE id = ? AND user_id = ?`).bind(name, tagKey(name), c.req.param('id'), c.var.user.id).run()
+  return result.meta.changes ? c.json({ ok: true, name }) : c.json({ error: 'not_found' }, 404)
+})
+
+// Deleting a tag takes it off its cards. The cards stay.
+app.delete('/api/tags/:id', async (c) => {
+  await c.env.DB.prepare(`DELETE FROM message_tags WHERE tag_id IN (SELECT id FROM tags WHERE id = ? AND user_id = ?)`).bind(c.req.param('id'), c.var.user.id).run()
+  await c.env.DB.prepare(`DELETE FROM tags WHERE id = ? AND user_id = ?`).bind(c.req.param('id'), c.var.user.id).run()
+  return c.body(null, 204)
 })
 
 // One request for several cards. Only the caller's own are touched; `done` lists the ones that were.

@@ -2,6 +2,15 @@
 
 Perubahan Zapzap dari sudut pandang pemakai. Versi terbaru di atas. Selama masih MVP, nomor versinya `0.x`.
 
+## 0.10.0 — 2026-12-31
+
+### Baru
+- **Tag** di kartu, lewat menu ⋯ atau untuk banyak kartu sekaligus di mode pilih. Satu kartu bisa punya beberapa tag, dan tidak pindah dari inbox.
+- Ikon tag di deretan filter membuka daftar semua tag, masing-masing seperti folder. Nama tag bisa diganti atau dihapus; kartunya tetap ada.
+- Pencarian juga menemukan nama tag.
+
+Untuk yang self-host: jalankan `npm run db:remote` sebelum deploy, karena versi ini menambah tabel database.
+
 ## 0.9.0 — 2026-12-31
 
 ### Baru

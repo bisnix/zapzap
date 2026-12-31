@@ -1,18 +1,19 @@
 import { render } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import './styles.css'
-import { between, createDeleter, dayKey, joinedText, kindOf, loadPages, type Kind, type Message } from './lib.ts'
+import { between, createDeleter, dayKey, joinedText, kindOf, loadPages, type Kind, type Message, type Tag } from './lib.ts'
 import { api, writeText } from './media.ts'
 import { saveLang, storedLang, translator, type Key, type Lang, type T } from './i18n.ts'
 import { Compose } from './compose.tsx'
 import { MessageRow } from './message.tsx'
 import { SelectBar, type BulkAction } from './select-bar.tsx'
+import { TagHead, TagList, TagPicker, type TagCount } from './tags.tsx'
 import { Lightbox } from './lightbox.tsx'
 import { Settings } from './settings.tsx'
-import { BackIcon, BookmarkIcon, GearIcon, GoogleIcon, Logo, SearchIcon } from './icons.tsx'
+import { BackIcon, BookmarkIcon, GearIcon, GoogleIcon, Logo, SearchIcon, TagIcon } from './icons.tsx'
 
 type Filter = Kind | 'all' | 'saved'
-type View = 'inbox' | 'saved' | 'trash'
+type View = 'inbox' | 'saved' | 'trash' | 'tags' | `tag:${string}`
 const FILTERS: Array<[Filter, Key]> = [['all', 'all'], ['text', 'notes'], ['link', 'links'], ['image', 'images'], ['saved', 'saved']]
 
 function useWide() {
@@ -74,6 +75,12 @@ function App() {
   const [filter, setFilter] = useState<Filter>('all')
   const [trash, setTrash] = useState(false)
   const [asking, setAsking] = useState(false)
+  // Tags work as folders: 'list' shows them all, a tag shows its cards.
+  const [folder, setFolder] = useState<'list' | Tag | null>(null)
+  const [tags, setTags] = useState<TagCount[] | null>(null)
+  // The cards being tagged, as a copy: one may leave the list while the panel is open.
+  const [tagging, setTagging] = useState<Message[] | null>(null)
+  const openTag = folder && folder !== 'list' ? folder : null
   const [loaded, setLoaded] = useState<View>('inbox')
   const [settings, setSettings] = useState(false)
   const [viewer, setViewer] = useState<{ id: string; index: number } | null>(null)
@@ -94,7 +101,7 @@ function App() {
   const searchRef = useRef<HTMLInputElement>(null)
   const query = useRef('')
   query.current = search.trim()
-  const view: View = trash ? 'trash' : filter === 'saved' ? 'saved' : 'inbox'
+  const view: View = trash ? 'trash' : openTag ? `tag:${openTag.id}` : folder ? 'tags' : filter === 'saved' ? 'saved' : 'inbox'
   const viewRef = useRef<View>(view)
   viewRef.current = view
   const [params] = useState(() => new URLSearchParams(location.search))
@@ -131,10 +138,13 @@ function App() {
     const shownView = viewRef.current
     const run = ++latest.current
     try {
+      if (shownView === 'tags' || shownView.startsWith('tag:')) await loadTags()
+      if (shownView === 'tags') { setLoaded(shownView); setSyncError(false); return }
       const result = await loadPages<Message>(before => {
         const params = new URLSearchParams()
         if (asked) params.set('q', asked)
-        if (shownView !== 'inbox') params.set('view', shownView)
+        if (shownView.startsWith('tag:')) params.set('tag', shownView.slice(4))
+        else if (shownView !== 'inbox') params.set('view', shownView)
         if (before) { params.set('before', (shownView === 'trash' ? before.trashed_at : before.created_at)!); params.set('beforeId', before.id) }
         return api(`/api/messages?${params}`)
       }, pages.current)
@@ -147,17 +157,25 @@ function App() {
     await refresh()
     setLoadingOlder(false)
   }
-  // Back closes what is on top: an image opened from Trash returns to Trash.
-  const layers = useRef({ trash, viewer: false, selecting })
-  layers.current = { trash, viewer: Boolean(viewer), selecting }
-  useBackClose(Boolean(settings || viewer || trash || selecting), () => {
-    if (layers.current.selecting) { setSelected(null); if (layers.current.trash) history.pushState({ layer: true }, ''); return }
-    if (layers.current.trash && layers.current.viewer) { setViewer(null); history.pushState({ layer: true }, ''); return }
-    setSettings(false); setViewer(null); closeTrash()
+  // Back closes one thing at a time, the one on top first.
+  const layers = useRef({ tagging: false, selecting, viewer: false, settings, trash, folder })
+  layers.current = { tagging: Boolean(tagging), selecting, viewer: Boolean(viewer), settings, trash, folder }
+  useBackClose(Boolean(tagging || settings || viewer || trash || selecting || folder), () => {
+    const now = layers.current
+    const depth = [now.tagging, now.selecting, now.viewer, now.settings, now.trash].filter(Boolean).length + (now.folder ? now.folder === 'list' ? 1 : 2 : 0)
+    if (now.tagging) setTagging(null)
+    else if (now.selecting) setSelected(null)
+    else if (now.viewer) setViewer(null)
+    else if (now.settings) setSettings(false)
+    else if (now.trash) closeTrash()
+    else showFolder(now.folder === 'list' ? null : 'list')
+    if (depth > 1) history.pushState({ layer: true }, '')
   })
+  function showFolder(next: 'list' | Tag | null) { setSelected(null); pages.current = 1; setSearch(''); setFolder(next); window.scrollTo(0, 0) }
+  async function loadTags() { setTags((await api<{ tags: TagCount[] }>('/api/tags')).tags) }
   function openTrash() { setSelected(null); deleter.flush(); pages.current = 1; setSettings(false); setSearch(''); setTrash(true); window.scrollTo(0, 0) }
   function closeTrash() { setSelected(null); if (layers.current.trash) pages.current = 1; setTrash(false); setAsking(false) }
-  function choose(next: Filter) { if (next !== filter) setSelected(null); if ((next === 'saved') !== (filter === 'saved')) pages.current = 1; setFilter(next) }
+  function choose(next: Filter) { if (next !== filter || folder) setSelected(null); if (folder) { setFolder(null); pages.current = 1 } if ((next === 'saved') !== (filter === 'saved')) pages.current = 1; setFilter(next) }
 
   useEffect(() => { document.documentElement.lang = lang; saveLang(lang) }, [lang])
   useEffect(() => { api<{ user: { email: string } }>('/api/me').then(result => setUser(result.user)).catch(() => setUser(null)).finally(() => setLoading(false)) }, [])
@@ -195,7 +213,7 @@ function App() {
   function sent() {
     // A shared draft lives in the address; drop it once sent so a reload can't send it twice.
     if (location.search) history.replaceState(history.state, '', location.pathname)
-    setSharedSent(true); setFilter('all'); say({ key: 'sent' }); void refresh()
+    setSharedSent(true); setFolder(null); setFilter('all'); say({ key: 'sent' }); void refresh()
   }
   async function markRead(id: string) {
     try { await api(`/api/messages/${id}/read`, { method: 'PATCH' }); await refresh() } catch { say({ key: 'actionFailed' }) }
@@ -275,7 +293,8 @@ function App() {
 
   useEffect(() => {
     if (!selecting) return
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') endSelect() }
+    // The tag panel handles its own Escape.
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.querySelector('.tag-picker')) endSelect() }
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
   }, [selecting])
@@ -296,6 +315,44 @@ function App() {
     await refresh()
   }
 
+  function startTagging(cards: Message[]) {
+    setTagging(cards)
+    loadTags().catch(() => say({ key: 'actionFailed' }))
+  }
+  async function toggleTag(name: string, id: string | null, add: boolean) {
+    const ids = tagging!.map(card => card.id)
+    try {
+      const result = await api<{ done: string[]; added: Tag[] }>('/api/messages/tags', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, add: add ? [name] : [], remove: add || !id ? [] : [id] }) })
+      const change = (card: Message) => {
+        if (!result.done.includes(card.id)) return card
+        const others = (card.tags ?? []).filter(tag => tag.id !== (add ? result.added[0]?.id : id))
+        return { ...card, tags: add ? [...others, ...result.added].sort((a, b) => a.name.localeCompare(b.name)) : others }
+      }
+      latest.current++
+      setMessages(value => value.map(change))
+      setTagging(value => value && value.map(change))
+      await loadTags()
+      if (result.done.length < ids.length) say({ key: 'actionFailed' })
+    } catch { say({ key: 'actionFailed' }) }
+  }
+  function closeTagging() {
+    const id = tagging?.[0]?.id ?? ''
+    setTagging(null)
+    void refresh()
+    // Back to the card it was opened from.
+    if (!selecting) requestAnimationFrame(() => focusRow(rowIndex(id)))
+  }
+  async function renameTag(tag: Tag, name: string) {
+    try {
+      await api(`/api/tags/${tag.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) })
+      setFolder({ id: tag.id, name }); await refresh()
+      return true
+    } catch (error) { say({ key: error instanceof Error && error.message === 'name_taken' ? 'tagTaken' : 'actionFailed' }); return false }
+  }
+  async function deleteTag(tag: Tag) {
+    try { await api(`/api/tags/${tag.id}`, { method: 'DELETE' }); showFolder('list'); say({ key: 'tagDeleted' }); await loadTags() } catch { say({ key: 'actionFailed' }) }
+  }
+
   async function edit(id: string, text: string) {
     await api(`/api/messages/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })
     await refresh()
@@ -307,8 +364,9 @@ function App() {
   // Until the chosen list arrives, show nothing rather than the cards of the last one.
   const ready = loaded === view
   // The server leaves these out too; this covers the moment before it has answered.
-  const belongs = (message: Message) => view === 'saved' ? Boolean(message.saved_at) : view === 'trash' || Boolean(search.trim()) || !message.saved_at
-  const present = ready ? messages.filter(message => !hidden.has(message.id) && belongs(message)) : []
+  const belongs = (message: Message) => view === 'saved' ? Boolean(message.saved_at) : openTag ? Boolean(message.tags?.some(tag => tag.id === openTag.id))
+    : view === 'trash' || Boolean(search.trim()) || !message.saved_at
+  const present = ready && view !== 'tags' ? messages.filter(message => !hidden.has(message.id) && belongs(message)) : []
   const visible = present.filter(message => view !== 'inbox' || filter === 'all' || kindOf(message) === filter)
   const unread = present.filter(message => !message.read_at && !message.saved_at).length
   // What the actions apply to: chosen cards that are on screen now.
@@ -323,8 +381,8 @@ function App() {
   const groupName = (key: string) => key === 'today' ? t('today') : key === 'yesterday' ? t('yesterday')
     : new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${key}T00:00:00`))
   const viewed = viewer && present.find(message => message.id === viewer.id)
-  const emptyTitle: Key = search ? 'nothing' : view === 'trash' ? 'trashEmpty' : view === 'saved' ? 'savedEmpty' : filter !== 'all' ? 'nothing' : 'emptyTitle'
-  const emptyHint: Key | null = search ? 'tryAnother' : view === 'trash' ? null : view === 'saved' ? 'savedHint' : filter !== 'all' ? 'tryAnother' : 'emptyText'
+  const emptyTitle: Key = search ? 'nothing' : openTag ? 'tagEmpty' : view === 'trash' ? 'trashEmpty' : view === 'saved' ? 'savedEmpty' : filter !== 'all' ? 'nothing' : 'emptyTitle'
+  const emptyHint: Key | null = search ? 'tryAnother' : view === 'trash' || openTag ? null : view === 'saved' ? 'savedHint' : filter !== 'all' ? 'tryAnother' : 'emptyText'
   // Pending deletes keep their Undo on screen; only a failure message may cover it.
   const shown: Toast | null = toast && toast.key !== 'sent' ? toast
     : pending.length ? { key: pending.length > 1 ? 'deletedN' : 'deleted' } : toast
@@ -358,21 +416,25 @@ function App() {
         {asking && <div class="notice warning" role="alert"><span>{t('emptyTrashAsk')}</span>
           <button type="button" class="text-button tap" onClick={() => setAsking(false)}>{t('cancel')}</button>
           <button type="button" class="text-button danger tap" onClick={() => { setAsking(false); void act('/api/trash', 'DELETE', undefined, 'trashEmptied') }}>{t('emptyTrash')}</button></div>}
-      </div> : <div class="inbox-head">
+      </div> : openTag ? <TagHead key={openTag.id} t={t} name={openTag.name} onBack={() => showFolder('list')} onRename={name => renameTag(openTag, name)} onDelete={() => deleteTag(openTag)} />
+      : folder ? <TagList t={t} tags={tags} search={search} onOpen={showFolder} onBack={() => showFolder(null)} />
+      : <div class="inbox-head">
         <div><h1>Inbox</h1>{view === 'inbox' && <span>{unread ? t('unread', { n: unread }) : t('allRead')}</span>}</div>
-        <div class="filters">{FILTERS.map(([value, name]) => <button type="button" class="tap" key={value} aria-pressed={filter === value} aria-label={t(name)} title={t(name)} onClick={() => choose(value)}>{value === 'saved' && !wide ? <BookmarkIcon /> : t(name)}</button>)}</div>
+        <div class="filters">{FILTERS.map(([value, name]) => <button type="button" class="tap" key={value} aria-pressed={filter === value} aria-label={t(name)} title={t(name)} onClick={() => choose(value)}>{value === 'saved' && !wide ? <BookmarkIcon /> : t(name)}</button>)}
+          <button type="button" class="tap" aria-label={t('tags')} title={t('tags')} onClick={() => showFolder('list')}><TagIcon /></button></div>
       </div>}
       {groups.map(group => <section key={group.key}>
         <h2 class="day">{groupName(group.key)}</h2>
         {group.rows.map(message => <MessageRow key={message.id} message={message} t={t}
+          onTag={() => startTagging([message])} onOpenTag={showFolder}
           selecting={selecting} selected={Boolean(selected?.has(message.id))} onSelect={range => select(message.id, range, order)}
           time={group.key === 'today' || group.key === 'yesterday' ? time(message.created_at) : dateTime(message.created_at)}
           onRead={() => markRead(message.id)} onDelete={() => remove(message.id)} onEdit={text => edit(message.id, text)} onImage={index => setViewer({ id: message.id, index })}
           onSave={() => setSaved(message.id, !message.saved_at)}
           onRestore={() => act(`/api/messages/${message.id}/restore`, 'POST', undefined, 'restored')} />)}
       </section>)}
-      {more && <button type="button" class="chip-line load-older tap" disabled={loadingOlder} onClick={loadOlder}>{t(loadingOlder ? 'loading' : 'loadOlder')}</button>}
-      {ready && !visible.length && <div class="empty">
+      {ready && more && view !== 'tags' && <button type="button" class="chip-line load-older tap" disabled={loadingOlder} onClick={loadOlder}>{t(loadingOlder ? 'loading' : 'loadOlder')}</button>}
+      {ready && view !== 'tags' && !visible.length && <div class="empty">
         <strong>{t(emptyTitle)}</strong>
         {emptyHint && t(emptyHint)}
       </div>}
@@ -381,7 +443,8 @@ function App() {
     {viewed && viewer && <Lightbox message={viewed} start={viewer.index} t={t} onClose={() => setViewer(null)} onDelete={viewed.trashed_at ? undefined : () => remove(viewed.id)} />}
     {selecting && <SelectBar t={t} count={chosen.length} total={visible.length} trash={trash} busy={busy}
       allSaved={chosen.length > 0 && chosen.every(message => message.saved_at)} unread={chosen.some(message => !message.read_at)} text={Boolean(joinedText(chosen))}
-      onAll={() => setSelected(new Set(order))} onAction={action => void bulk(action, chosen)} onCopy={() => void copyAll(chosen)} onClose={endSelect} />}
+      onTag={() => startTagging(chosen)} onAll={() => setSelected(new Set(order))} onAction={action => void bulk(action, chosen)} onCopy={() => void copyAll(chosen)} onClose={endSelect} />}
+    {tagging && <TagPicker t={t} tags={tags} cards={tagging} onToggle={toggleTag} onClose={closeTagging} />}
     {shown && <div class="toast rise" role="status">
       <span>{t(shown.key, { n: shown.n ?? pending.length })}</span>
       {shown.undo && <button type="button" class="tap" onClick={() => { setToast(null); shown.undo!() }}>{t('undo')}</button>}
