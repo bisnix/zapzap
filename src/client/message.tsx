@@ -32,7 +32,7 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
   const [expanded, setExpanded] = useState(false)
   const [menu, setMenu] = useState(false)
   const actions = useRef<HTMLDivElement>(null)
-  // The three-dot menu (wide screens) closes on a click elsewhere, on Escape, or when Tab leaves it.
+  // The three-dot menu closes on a click elsewhere, on Escape, or when Tab leaves it.
   useEffect(() => {
     if (!menu) return
     const outside = (event: Event) => { if (!actions.current?.contains(event.target as Node)) setMenu(false) }
@@ -45,12 +45,14 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
     const panel = actions.current?.querySelector<HTMLElement>('.row-more')
     if (!panel) return
     panel.classList.remove('up'); panel.style.maxHeight = ''
-    if (!menu || getComputedStyle(panel).position !== 'absolute') return
+    if (!menu) return
     const box = panel.getBoundingClientRect()
-    if (box.bottom <= window.innerHeight - 8) return
+    // On phones the composer covers the foot of the screen.
+    const floor = (document.querySelector('.compose-bar')?.getBoundingClientRect().top || window.innerHeight) - 8
+    if (box.bottom <= floor) return
     const header = document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0
     const above = actions.current!.getBoundingClientRect().top - header - 8
-    const below = window.innerHeight - box.top - 8
+    const below = floor - box.top
     if (above > below) panel.classList.add('up')
     if (Math.max(above, below) < box.height) panel.style.maxHeight = `${Math.max(above, below)}px`
   }, [menu])
@@ -96,7 +98,7 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
     if (event.key === 'Escape') setDraft(null)
     else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void save() }
   }
-  function touchStart(event: TouchEvent) { if (editing || trashed) return; start.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, swiping: false } }
+  function touchStart(event: TouchEvent) { if (editing || trashed || (event.target as HTMLElement).closest('.row-actions')) return; start.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, swiping: false } }
   function touchMove(event: TouchEvent) {
     const from = start.current
     if (!from) return
@@ -105,6 +107,7 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
       if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) { start.current = null; return }
       if (Math.abs(dx) < 12) return
       from.swiping = true
+      setMenu(false)
     }
     setOffset(Math.max(-104, Math.min(unread ? 104 : 0, dx)))
   }

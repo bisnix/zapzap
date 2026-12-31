@@ -81,7 +81,7 @@ small { font-size:13px; color:var(--soft); }
 .swipe { position:absolute; top:0; bottom:0; width:104px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; font-size:13px; font-weight:600; }
 .swipe-delete { right:0; background:var(--danger); color:var(--ondanger); }
 .swipe-read { left:0; background:var(--goldsoft); color:var(--goldink); }
-.row-body { position:relative; display:grid; grid-template-columns:56px minmax(0,1fr) 48px; column-gap:12px; padding:12px 8px 12px 20px; background:var(--paper); }
+.row-body { position:relative; display:grid; grid-template-columns:56px minmax(0,1fr) auto; column-gap:10px; padding:12px 4px 12px 20px; background:var(--paper); }
 .tile { display:grid; place-items:center; justify-self:center; flex:none; width:40px; height:40px; margin-top:2px; border-radius:12px; background:var(--tile); color:var(--soft); }
 .unread .tile { background:var(--goldsoft); color:var(--goldink); }
 /* Link preview */
@@ -89,7 +89,6 @@ small { font-size:13px; color:var(--soft); }
 .link-tile img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:inherit; opacity:0; }
 .link-tile.has-preview img { opacity:1; }
 .link-tile.has-preview svg { position:absolute; right:-4px; bottom:-4px; width:22px; height:22px; padding:4px; border-radius:11px; background:var(--ink); color:var(--onink); }
-.more-button { display:none; }
 .row-main { min-width:0; cursor:pointer; border-radius:6px; }
 .row-title { overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.4; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow:hidden; }
 .expanded .row-title { display:block; }
@@ -105,17 +104,25 @@ small { font-size:13px; color:var(--soft); }
 .row-images { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
 .row-images button { padding:0; line-height:0; }
 .row-images img { width:104px; height:78px; object-fit:cover; border-radius:10px; background:var(--tile); }
-.row-actions { display:contents; }
-.copy { grid-column:3; grid-row:1; display:grid; place-items:center; width:48px; height:48px; border-radius:24px; color:var(--soft); }
+/* A card shows Copy and three dots; everything else is in the menu behind them. */
+.row-actions { display:flex; position:relative; grid-column:3; grid-row:1; align-self:start; --control:44px; }
+.copy, .more-button { display:grid; place-items:center; flex:none; width:40px; height:44px; padding:0; border-radius:22px; color:var(--soft); }
 .copy span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .copy.copied { color:var(--ok); }
-.row-more { grid-column:2 / -1; grid-row:2; display:none; flex-wrap:wrap; gap:8px; margin-top:10px; }
-.expanded .row-more { display:flex; }
+.row .row-more { display:none; position:absolute; z-index:4; top:calc(var(--control) + 4px); right:0; flex-direction:column; min-width:172px; padding:6px; overflow-y:auto; background:var(--surface); border:1px solid var(--line); border-radius:14px; box-shadow:0 10px 30px rgba(35,31,20,.2); }
+.row .row-more.up { top:auto; bottom:calc(100% + 4px); }
+.row.menu { z-index:4; overflow:visible; }
+.row.menu .row-more { display:flex; }
 .action { flex:1 0 auto; display:flex; align-items:center; justify-content:center; gap:7px; min-height:44px; padding:0 10px; border:1px solid var(--line); border-radius:12px; background:var(--surface); font-size:13px; font-weight:600; text-decoration:none; white-space:nowrap; }
 .action svg { width:16px; height:16px; }
+/* Only the panel is a box: each action is a plain row that tints under the pointer, a press or focus. */
+.row-more .action { flex:none; justify-content:flex-start; gap:12px; padding:0 12px; border:0; border-radius:9px; background:transparent; font-size:14px; font-weight:500; }
+.row-more .action:hover, .row-more .action:active, .row-more .action:focus-visible { background:var(--tile); }
+.row-more .action.danger { position:relative; margin-top:9px; }
+.row-more .action.danger::before { content:''; position:absolute; left:8px; right:8px; top:-5px; border-top:1px solid var(--line); }
 
 .editing .row-main { cursor:auto; }
-.editing .row-actions, .editing .row-more, .editing .copy { display:none; }
+.editing .row-actions { display:none; }
 .editor { display:flex; flex-direction:column; gap:8px; margin-bottom:6px; }
 .editor textarea { width:100%; min-height:88px; padding:10px 12px; border:1px solid var(--line2); border-radius:12px; background:var(--field); font-size:16px; line-height:1.5; resize:vertical; }
 .editor > div { display:flex; justify-content:flex-end; gap:8px; }
@@ -243,30 +250,16 @@ small { font-size:13px; color:var(--soft); }
   .row-main { flex:1; }
   .editing .row-actions { display:none; }
   .editing .row-main { flex:1; }
-  .row-actions { display:flex; position:relative; align-items:flex-start; gap:6px; }
+  .row-actions { align-items:flex-start; gap:6px; --control:36px; }
   .action, .copy { flex:none; min-height:36px; height:36px; border-radius:10px; }
-  .copy { display:flex; gap:6px; width:auto; min-width:88px; padding:0 12px; border:1px solid var(--line2); background:var(--surface); color:var(--ink); font-size:13px; font-weight:600; }
+  .copy { display:flex; justify-content:center; align-items:center; gap:6px; width:auto; min-width:88px; padding:0 12px; border:1px solid var(--line2); background:var(--surface); color:var(--ink); font-size:13px; font-weight:600; }
+  .more-button { width:36px; height:36px; border:1px solid var(--line2); border-radius:10px; background:var(--surface); color:var(--ink); }
   .copy.copied { color:var(--ok); }
   .copy svg { width:16px; height:16px; }
   .copy span { position:static; width:auto; height:auto; clip-path:none; }
   .toast { left:50%; right:auto; bottom:28px; width:320px; transform:translateX(-50%); }
   .toast.rise { animation:none; }
   .lightbox-main { padding-top:0; }
-}
-/* Wide screens: only Copy shows on a card, everything else sits behind three dots. */
-@media (min-width:760px) {
-  .more-button { display:grid; place-items:center; flex:none; width:36px; height:36px; padding:0; border:1px solid var(--line2); border-radius:10px; background:var(--surface); }
-  .row .row-more { display:none; position:absolute; z-index:4; top:calc(var(--control) + 4px); right:0; flex-direction:column; flex-wrap:nowrap; gap:0; min-width:164px; margin:0; padding:6px; overflow-y:auto; background:var(--surface); border:1px solid var(--line); border-radius:14px; box-shadow:0 10px 30px rgba(35,31,20,.2); }
-  .row .row-more.up { top:auto; bottom:calc(100% + 4px); }
-  .row-actions { --control:36px; }
-  .row.menu { z-index:4; overflow:visible; }
-  .row.menu .row-more { display:flex; }
-  /* Only the panel is a box: each action is a plain row that tints under the pointer, a press or focus. */
-  .row-more .action { flex:none; justify-content:flex-start; gap:12px; padding:0 12px; border:0; border-radius:9px; background:transparent; font-size:14px; font-weight:500; }
-  .row-more .action:hover, .row-more .action:active, .row-more .action:focus-visible { background:var(--tile); }
-  .row-more .action.danger { position:relative; margin-top:9px; }
-  .row-more .action.danger::before { content:''; position:absolute; left:8px; right:8px; top:-5px; border-top:1px solid var(--line); }
-  .editing .more-button { display:none; }
 }
 /* Fingers need bigger targets. */
 @media (min-width:760px) and (hover:none), (min-width:760px) and (pointer:coarse) {
