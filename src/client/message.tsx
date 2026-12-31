@@ -8,9 +8,9 @@ import { BookmarkIcon, CheckIcon, CopyIcon, EditIcon, ImageIcon, LinkIcon, MoreI
 type Props = { message: Message; t: T; time: string; onRead: () => void; onDelete: () => void; onEdit: (text: string) => Promise<void>; onImage: (index: number) => void; onSave: () => void; onRestore: () => void
   selecting: boolean; selected: boolean; onSelect: (range: boolean) => void }
 
-function linkify(value: string) {
+function linkify(value: string, inert: boolean) {
   return value.split(/(https?:\/\/[^\s]+)/g).map((part, index) => /^https?:\/\//.test(part)
-    ? <a key={index} href={part} target="_blank" rel="noreferrer">{part}</a> : part)
+    ? <a key={index} href={part} target="_blank" rel="noreferrer" tabIndex={inert ? -1 : undefined}>{part}</a> : part)
 }
 // Focus once, when the editor appears, with the caret after the existing text.
 function focusEnd(area: HTMLTextAreaElement | null) {
@@ -148,11 +148,10 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
   return <article ref={row} data-id={message.id} class={`row${bare ? ' bare-link' : ''}${unread ? ' unread' : ''}${expanded ? ' expanded' : ''}${editing ? ' editing' : ''}${menu ? ' menu' : ''}${selected ? ' selected' : ''}`} onClickCapture={pick} onContextMenu={event => { if (selecting || press.current.fired) event.preventDefault() }} onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}>
     {offset !== 0 && <div class={`swipe ${offset < 0 ? 'swipe-delete' : 'swipe-read'}`}>{offset < 0 ? <><TrashIcon />{t('remove')}</> : <><CheckIcon />{t('markRead')}</>}</div>}
     <div class="row-body" style={offset ? { transform: `translateX(${offset}px)` } : undefined}>
-      {selecting ? <span class={`tile pick${kind === 'link' && url ? ' link-tile' : ''}`} aria-hidden="true">{selected && <CheckIcon />}</span>
-        : kind === 'link' && url ? <LinkTile key={preview?.image || url} src={preview?.image} /> : <span class="tile">{kind === 'link' ? <LinkIcon /> : kind === 'image' ? <ImageIcon /> : <NoteIcon />}</span>}
+      {kind === 'link' && url ? <LinkTile key={preview?.image || url} src={preview?.image} /> : <span class="tile">{kind === 'link' ? <LinkIcon /> : kind === 'image' ? <ImageIcon /> : <NoteIcon />}</span>}
       <div class="row-main" tabIndex={0} role={selecting ? 'checkbox' : undefined} aria-checked={selecting ? selected : undefined} aria-expanded={selecting ? undefined : expanded} onClick={toggle} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); if (selecting) onSelect(event.shiftKey); else setExpanded(value => !value) } }}>
-        {selecting ? <div class="row-title">{bare ? pageTitle || shortUrl(url) : title}</div> : draft === null ? bare ? <div class="row-title"><a class={pageTitle ? 'page-title' : 'short-url'} href={url} target="_blank" rel="noreferrer">{pageTitle || shortUrl(url)}</a></div>
-          : <div class="row-title">{linkify(title)}</div> : <form class="editor" onSubmit={event => { event.preventDefault(); void save() }}>
+        {selecting || draft === null ? bare ? <div class="row-title"><a class={pageTitle ? 'page-title' : 'short-url'} href={url} target="_blank" rel="noreferrer" tabIndex={selecting ? -1 : undefined}>{pageTitle || shortUrl(url)}</a></div>
+          : <div class="row-title">{linkify(title, selecting)}</div> : <form class="editor" onSubmit={event => { event.preventDefault(); void save() }}>
           <textarea ref={focusEnd} aria-label={t('messageLabel')} placeholder={t('addNote')} value={draft} rows={3} maxLength={10000} onInput={event => setDraft(event.currentTarget.value)} onKeyDown={editorKey} />
           {failed && <p class="error" role="alert">{t('editFailed')}</p>}
           <div><button type="button" class="action tap" onClick={() => setDraft(null)}>{t('cancel')}</button><button class="primary tap" disabled={!canSave}>{t('save')}</button></div>
@@ -163,6 +162,7 @@ export function MessageRow({ message, t, time, onRead, onDelete, onEdit, onImage
         </button>)}</div>}
       </div>
       <div class="row-actions" ref={actions} onFocusOut={leaveMenu}>
+        {selecting && <span class="pick-mark" aria-hidden="true">{selected && <CheckIcon />}</span>}
         <button type="button" class={`copy tap${copied ? ' copied' : ''}`} aria-label={t('copy')} title={t('copy')} onClick={copy}>{copied ? <CheckIcon /> : <CopyIcon />}<span aria-live="polite">{t(copied ? 'copied' : 'copy')}</span></button>
         <button type="button" class="more-button tap" aria-label={t('moreActions')} aria-expanded={menu} onClick={() => setMenu(value => !value)}><MoreIcon /></button>
         <div class="row-more" onClick={() => setMenu(false)}>
